@@ -1,4 +1,4 @@
-# NaiTour architecture (Phase 1 foundation)
+# NaiTour architecture
 
 ## Deployable applications
 
@@ -8,20 +8,49 @@
 - The web application calls the API over HTTP. The API will own authorization, business rules,
   persistence, and integrations. They can be built and deployed independently.
 
-Use npm workspaces and the repository's existing Git checkout. PostgreSQL 18 is the planned
-database. Prisma, authentication flows, domain models, and external providers are intentionally
-outside this foundation phase.
+Use npm workspaces and the repository's existing Git checkout. PostgreSQL 18 is the database for
+the API. Prisma provides the initial persistence layer, and the API connects through Prisma's
+PostgreSQL adapter using the backend-only `DATABASE_URL`. The web application and API remain
+independently buildable and deployable.
 
 ## Configuration and secrets
 
-Copy `.env.example` to `.env` for local API work and replace its placeholders with local-only
-values. `.env` files are ignored by Git. Never put real credentials in frontend variables, source
-control, logs, or documentation. `VITE_*` variables are compiled into browser assets and are
-public. Provider credentials belong only in the API environment or a production secrets manager.
+Copy the root `.env.example` to `apps/api/.env` for local API work and replace its placeholders
+with local-only values. The API workspace starts with `apps/api` as its working directory, so
+`dotenv/config` loads that file. `.env` files are ignored by Git. Never put real credentials in
+frontend variables, source control, logs, or documentation. `VITE_*` variables are compiled into
+browser assets and are public. Provider credentials belong only in the API environment or a
+production secrets manager.
 
-The API validates required configuration at startup. The database URL template names the planned
-`naitour_dev` database and a dedicated `naitour_app` role; create that least-privilege role and
-configure its local password before using the database in a later phase.
+The API validates required configuration at startup. `DATABASE_URL` and `JWT_SECRET` are required;
+the other local API settings have defaults. The database URL template names the `naitour_dev`
+database and dedicated `naitour_app` role. The local password and JWT signing secret remain only in
+`apps/api/.env`.
+
+## Implemented database and authentication foundation
+
+The initial Prisma schema contains `User`, `TouristProfile`, and `GuideProfile`, with a
+`TOURIST`/`GUIDE`/`ADMIN` role enum. The first migration creates these tables, their foreign keys,
+email uniqueness constraint, and role/active-state index. The API startup checks PostgreSQL
+connectivity before listening, and `/health/ready` reports database readiness. Migrations are
+applied with `prisma migrate deploy`; they do not reset the database.
+
+Public registration creates tourist or guide accounts and cannot create an administrator. Login
+uses bcrypt password hashes and issues short-lived JWTs. Protected routes validate JWT issuer and
+audience, then check the account's current active state and role in PostgreSQL. Users can read and
+update only their own profile. The initial administrator is created through the interactive
+`npm run admin:create` command, which reads a password without echoing it and refuses to run after
+an administrator already exists.
+
+The React authentication screen keeps its short-lived access token in memory. Reloading or signing
+out clears it. Authentication uses a 15-minute JWT; protected API requests load the current account
+role and active state from PostgreSQL.
+
+## Planned for later phases
+
+Attractions, activities, guide verification and document storage, availability, bookings, payments,
+messaging, reviews, notifications, and audit records are not part of the current schema or API.
+They will be introduced in their respective roadmap phases.
 
 ## Initial cross-cutting decisions
 

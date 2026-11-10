@@ -1,13 +1,39 @@
 import cors from "cors";
 import express from "express";
+import helmet from "helmet";
 import { env } from "./config/env.ts";
+import { authRouter } from "./routes/auth.ts";
+import { profileRouter } from "./routes/profile.ts";
+import { adminRouter } from "./routes/admin.ts";
+import { prisma } from "./db/prisma.ts";
+import { errorHandler } from "./middleware/error-handler.ts";
 
 export const app = express();
 
 app.disable("x-powered-by");
+app.use(helmet());
 app.use(cors({ origin: env.WEB_ORIGIN }));
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_request, response) => {
   response.status(200).json({ status: "ok", service: "naitour-api" });
 });
+
+app.get("/health/ready", async (_request, response) => {
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    response.status(200).json({ status: "ready", database: "connected" });
+  } catch {
+    response.status(503).json({ status: "not_ready", database: "unavailable" });
+  }
+});
+
+app.use("/api/v1/auth", authRouter);
+app.use("/api/v1/profile", profileRouter);
+app.use("/api/v1/admin", adminRouter);
+
+app.use((_request, response) => {
+  response.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found." } });
+});
+
+app.use(errorHandler);
