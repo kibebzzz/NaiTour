@@ -5,6 +5,8 @@ import { env } from "./config/env.ts";
 import { authRouter } from "./routes/auth.ts";
 import { profileRouter } from "./routes/profile.ts";
 import { adminRouter } from "./routes/admin.ts";
+import { adminTourismRouter } from "./routes/admin-tourism.ts";
+import { tourismRouter } from "./routes/tourism.ts";
 import { prisma } from "./db/prisma.ts";
 import { errorHandler } from "./middleware/error-handler.ts";
 
@@ -31,6 +33,8 @@ app.get("/health/ready", async (_request, response) => {
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/profile", profileRouter);
 app.use("/api/v1/admin", adminRouter);
+app.use("/api/v1/admin", adminTourismRouter);
+app.use("/api/v1", tourismRouter);
 
 app.use((_request, response) => {
   response.status(404).json({ error: { code: "NOT_FOUND", message: "Route not found." } });

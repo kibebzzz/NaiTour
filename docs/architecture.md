@@ -29,11 +29,23 @@ database and dedicated `naitour_app` role. The local password and JWT signing se
 
 ## Implemented database and authentication foundation
 
-The initial Prisma schema contains `User`, `TouristProfile`, and `GuideProfile`, with a
-`TOURIST`/`GUIDE`/`ADMIN` role enum. The first migration creates these tables, their foreign keys,
-email uniqueness constraint, and role/active-state index. The API startup checks PostgreSQL
-connectivity before listening, and `/health/ready` reports database readiness. Migrations are
-applied with `prisma migrate deploy`; they do not reset the database.
+The Prisma schema contains `User`, `TouristProfile`, `GuideProfile`, `Category`, `Attraction`, and
+`Activity`, with `TOURIST`/`GUIDE`/`ADMIN` roles and a `DRAFT`/`PUBLISHED`/`ARCHIVED` content state.
+Categories are reusable across attractions and activities. Content rows reference a category with
+a restrictive foreign key, use unique slugs, keep image references and (for attractions) operating
+hours, and store optional monetary values as `Decimal(12,2)` with `KES` as the default currency.
+Publication, category, location, price, duration, and name indexes support the principal browse
+filters. PostgreSQL GIN indexes support the parameterized full-text search used by public discovery.
+The expression-based GIN indexes and database check constraints are kept in forward-only SQL
+migrations because this project uses Prisma 7.10.1, whose schema does not represent those
+expressions and checks directly. The root `db:migrate` workflow uses `prisma migrate deploy` and
+replays the committed SQL migrations. Do not regenerate or rewrite an applied migration; review any
+future schema-diff SQL to ensure these custom indexes and constraints remain present.
+
+The Phase 2 migration creates the account/profile tables; forward-only Phase 3 migrations add
+tourism tables and search indexes. The API startup checks PostgreSQL connectivity before listening,
+and `/health/ready` reports database readiness. Migrations are applied with `prisma migrate deploy`;
+they do not reset the database.
 
 Public registration creates tourist or guide accounts and cannot create an administrator. Login
 uses bcrypt password hashes and issues short-lived JWTs. Protected routes validate JWT issuer and
@@ -44,13 +56,15 @@ an administrator already exists.
 
 The React authentication screen keeps its short-lived access token in memory. Reloading or signing
 out clears it. Authentication uses a 15-minute JWT; protected API requests load the current account
-role and active state from PostgreSQL.
+role and active state from PostgreSQL. Tourism discovery endpoints are public and filter out
+unpublished content and content assigned to inactive categories. Category and content management
+API routes require the ADMIN role; there is no administration dashboard in this phase.
 
 ## Planned for later phases
 
-Attractions, activities, guide verification and document storage, availability, bookings, payments,
-messaging, reviews, notifications, and audit records are not part of the current schema or API.
-They will be introduced in their respective roadmap phases.
+Guide verification and document storage, availability, bookings, payments, messaging, reviews,
+notifications, and audit records are not part of the current schema or API. They will be introduced
+in their respective roadmap phases.
 
 ## Initial cross-cutting decisions
 

@@ -84,7 +84,12 @@ if (mode === "migrate") {
   argumentsForCommand = [executable, "migrate", "status"];
 } else if (mode === "integration") {
   executable = resolve(apiDirectory, "../../node_modules/vitest/vitest.mjs");
-  argumentsForCommand = [executable, "run", "tests/integration/auth.integration.test.ts"];
+  argumentsForCommand = [
+    executable,
+    "run",
+    "tests/integration/auth.integration.test.ts",
+    "tests/integration/tourism.integration.test.ts",
+  ];
 } else {
   safeFailure("Use mode create, migrate, status, or integration.");
   process.exit(1);
