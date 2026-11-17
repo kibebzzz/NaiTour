@@ -174,6 +174,63 @@ describe("tourism discovery integration", () => {
     expect((await request(app).get(`/api/v1/activities/${draftActivity.slug}`)).status).toBe(404);
   });
 
+  it("exposes only an allowlisted official visitor URL on public detail responses", async () => {
+    const category = await createCategory();
+    const attraction = await prisma.attraction.create({
+      data: {
+        slug: uniqueSlug("source-attraction"),
+        name: "Source-linked attraction",
+        description: "Public detail response source projection test.",
+        categoryId: category.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+        sources: {
+          create: {
+            sourceUrl: "https://kws.go.ke/park/nairobi-safari-walk/",
+            publisher: "Internal publisher metadata",
+            verifiedAt: new Date("2026-11-17T00:00:00Z"),
+            supportedFacts: ["internal source fact"],
+          },
+        },
+      },
+    });
+    attractionIds.push(attraction.id);
+
+    const activity = await prisma.activity.create({
+      data: {
+        slug: uniqueSlug("unreviewed-source-activity"),
+        name: "Source-linked activity",
+        description: "Unsafe source host should not be made public.",
+        categoryId: category.id,
+        status: "PUBLISHED",
+        publishedAt: new Date(),
+        sources: {
+          create: {
+            sourceUrl: "https://museums.or.ke.example.test/visitor-information",
+            publisher: "Internal publisher metadata",
+            verifiedAt: new Date("2026-11-17T00:00:00Z"),
+            supportedFacts: ["internal source fact"],
+          },
+        },
+      },
+    });
+    activityIds.push(activity.id);
+
+    const attractionResponse = await request(app).get(`/api/v1/attractions/${attraction.slug}`);
+    expect(attractionResponse.status).toBe(200);
+    expect(attractionResponse.body.attraction.officialVisitorInformationUrl).toBe(
+      "https://kws.go.ke/park/nairobi-safari-walk/",
+    );
+    expect(attractionResponse.body.attraction).not.toHaveProperty("sources");
+    expect(attractionResponse.body.attraction).not.toHaveProperty("publisher");
+    expect(attractionResponse.body.attraction).not.toHaveProperty("supportedFacts");
+
+    const activityResponse = await request(app).get(`/api/v1/activities/${activity.slug}`);
+    expect(activityResponse.status).toBe(200);
+    expect(activityResponse.body.activity.officialVisitorInformationUrl).toBeNull();
+    expect(activityResponse.body.activity).not.toHaveProperty("sources");
+  });
+
   it("filters activities by search, category, price and duration and rejects invalid ranges", async () => {
     const category = await createCategory();
     const activity = await prisma.activity.create({

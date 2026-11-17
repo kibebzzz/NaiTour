@@ -191,6 +191,20 @@ describe("database-backed authentication and profile integration", () => {
       .set("Authorization", `Bearer ${token}`);
     expect(deniedAdmin.status).toBe(403);
 
+    const admin = await prisma.user.create({
+      data: {
+        email: uniqueEmail(),
+        passwordHash: await hashPassword("identity-diagnostic-test-password"),
+        role: "ADMIN",
+      },
+    });
+    const adminToken = await createAccessToken({ id: admin.id, role: admin.role });
+    const adminStatus = await request(app)
+      .get("/api/v1/admin/status")
+      .set("Authorization", `Bearer ${adminToken}`);
+    expect(adminStatus.status).toBe(200);
+    expect(adminStatus.body).toEqual({ status: "authorized" });
+
     await prisma.user.update({ where: { id: userId }, data: { isActive: false } });
     const inactiveAccess = await request(app)
       .get("/api/v1/profile")

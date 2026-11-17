@@ -15,8 +15,13 @@
     "db:test:create": "node scripts/run-test-database.mjs create",
     "db:test:migrate": "node scripts/run-test-database.mjs migrate",
     "db:test:status": "node scripts/run-test-database.mjs status",
+    "db:test:locations": "node scripts/run-test-database.mjs locations",
     "db:check": "node --experimental-strip-types src/scripts/check-db.ts",
     "admin:create": "node --experimental-strip-types src/scripts/create-admin.ts",
+    "content:import": "node --experimental-strip-types src/scripts/import-tourism.ts",
+    "content:locations:preview:dev": "node --experimental-strip-types src/scripts/preview-dev-location-corrections.ts",
+    "content:locations:apply:dev": "node --experimental-strip-types src/scripts/apply-dev-location-corrections.ts",
+    "content:locations:verify:dev": "node --experimental-strip-types src/scripts/verify-dev-location-corrections.ts",
     "test": "vitest run src",
     "test:integration": "node scripts/run-test-database.mjs integration"
   },

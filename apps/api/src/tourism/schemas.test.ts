@@ -47,4 +47,27 @@ describe("tourism validation schemas", () => {
     expect(publicAttractionListSchema.safeParse({ page: 1_001 }).success).toBe(false);
     expect(publicActivityListSchema.safeParse({ pageSize: 51 }).success).toBe(false);
   });
+
+  it("accepts nullable activity venue and meeting-point fields", () => {
+    expect(
+      activityCreateSchema.safeParse({
+        ...activity,
+        attractionId: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        locationName: null,
+        meetingPoint: null,
+      }).success,
+    ).toBe(true);
+    expect(
+      activityCreateSchema.safeParse({
+        ...activity,
+        attractionId: "not-a-uuid",
+      }).success,
+    ).toBe(false);
+    expect(
+      activityCreateSchema.safeParse({
+        ...activity,
+        meetingPoint: "x".repeat(301),
+      }).success,
+    ).toBe(false);
+  });
 });

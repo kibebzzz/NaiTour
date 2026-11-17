@@ -6,6 +6,8 @@ import {
   slugParamSchema,
 } from "../tourism/schemas.ts";
 import { findPublishedContentPage } from "../tourism/search.ts";
+import { getOfficialVisitorInformationUrl } from "../tourism/public-source.ts";
+import { withEffectiveActivityLocation } from "../tourism/activity-location.ts";
 
 export const tourismRouter = Router();
 
@@ -55,13 +57,25 @@ tourismRouter.get("/attractions/:slug", async (request, response) => {
       status: "PUBLISHED",
       category: { isActive: true },
     },
-    include: { category: { select: { id: true, slug: true, name: true } } },
+    include: {
+      category: { select: { id: true, slug: true, name: true } },
+      sources: { orderBy: { verifiedAt: "desc" }, select: { sourceUrl: true } },
+    },
   });
   if (!attraction) {
     response.status(404).json({ error: { code: "NOT_FOUND", message: "Attraction not found." } });
     return;
   }
-  response.status(200).json({ attraction });
+  const { sources, ...publicAttraction } = attraction;
+  response.status(200).json({
+    attraction: {
+      ...publicAttraction,
+      officialVisitorInformationUrl:
+        sources
+          .map(({ sourceUrl }) => getOfficialVisitorInformationUrl(sourceUrl))
+          .find((sourceUrl) => sourceUrl !== null) ?? null,
+    },
+  });
 });
 
 tourismRouter.get("/activities", async (request, response) => {
@@ -84,11 +98,36 @@ tourismRouter.get("/activities/:slug", async (request, response) => {
   if (!parsed.success) return sendValidationError(response, parsed.error.issues);
   const activity = await prisma.activity.findFirst({
     where: { slug: parsed.data.slug, status: "PUBLISHED", category: { isActive: true } },
-    include: { category: { select: { id: true, slug: true, name: true } } },
+    include: {
+      category: { select: { id: true, slug: true, name: true } },
+      sources: { orderBy: { verifiedAt: "desc" }, select: { sourceUrl: true } },
+      attraction: {
+        select: {
+          id: true,
+          slug: true,
+          name: true,
+          locationName: true,
+          address: true,
+          visitorAccessInformation: true,
+          status: true,
+          category: { select: { isActive: true } },
+        },
+      },
+    },
   });
   if (!activity) {
     response.status(404).json({ error: { code: "NOT_FOUND", message: "Activity not found." } });
     return;
   }
-  response.status(200).json({ activity });
+  const { sources, ...activityWithoutSources } = activity;
+  const publicActivity = withEffectiveActivityLocation(activityWithoutSources);
+  response.status(200).json({
+    activity: {
+      ...publicActivity,
+      officialVisitorInformationUrl:
+        sources
+          .map(({ sourceUrl }) => getOfficialVisitorInformationUrl(sourceUrl))
+          .find((sourceUrl) => sourceUrl !== null) ?? null,
+    },
+  });
 });

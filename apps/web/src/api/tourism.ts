@@ -18,7 +18,11 @@ export type TourismContent = {
   price?: string | number | null;
   durationMinutes?: number | null;
   address?: string | null;
+  visitorAccessInformation?: string | null;
+  meetingPoint?: string | null;
+  venue?: { id: string; slug: string; name: string } | null;
   operatingHours?: Record<string, string> | null;
+  officialVisitorInformationUrl?: string | null;
 };
 
 export type ContentKind = "attractions" | "activities";
@@ -73,9 +77,37 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return payload as T;
 }
 
-function contentFrom(value: unknown): value is TourismContent {
-  if (!isRecord(value) || !isRecord(value.category)) return false;
-  return (
+export function isSafeOfficialVisitorInformationUrl(value: unknown): value is string {
+  if (typeof value !== "string") return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.port;
+  } catch {
+    return false;
+  }
+}
+
+export function formatTourismPrice(
+  content: Pick<TourismContent, "entryFee" | "price" | "currency">,
+): string {
+  const price = content.entryFee ?? content.price;
+  if (price === null || price === undefined) return "Price not listed";
+  const amount = Number(price);
+  if (!Number.isFinite(amount)) return "Price not listed";
+  try {
+    return new Intl.NumberFormat("en-KE", {
+      style: "currency",
+      currency: content.currency?.trim() || "KES",
+      maximumFractionDigits: 2,
+    }).format(amount);
+  } catch {
+    return `${content.currency?.trim() || "KES"} ${amount.toFixed(2)}`;
+  }
+}
+
+function contentFrom(value: unknown): TourismContent | null {
+  if (!isRecord(value) || !isRecord(value.category)) return null;
+  const isValid =
     typeof value.id === "string" &&
     typeof value.slug === "string" &&
     typeof value.name === "string" &&
@@ -84,8 +116,67 @@ function contentFrom(value: unknown): value is TourismContent {
     value.imageReferences.every((image) => typeof image === "string") &&
     typeof value.category.id === "string" &&
     typeof value.category.slug === "string" &&
-    typeof value.category.name === "string"
-  );
+    typeof value.category.name === "string";
+  if (!isValid) return null;
+
+  const content: TourismContent = {
+    id: value.id as string,
+    slug: value.slug as string,
+    name: value.name as string,
+    description: value.description as string,
+    locationName: typeof value.locationName === "string" ? value.locationName : null,
+    imageReferences: value.imageReferences as string[],
+    currency: typeof value.currency === "string" ? value.currency.trim() : "KES",
+    category: {
+      id: value.category.id as string,
+      slug: value.category.slug as string,
+      name: value.category.name as string,
+    },
+  };
+
+  if (typeof value.entryFee === "string" || typeof value.entryFee === "number")
+    content.entryFee = value.entryFee;
+  else if (value.entryFee === null) content.entryFee = null;
+  if (typeof value.price === "string" || typeof value.price === "number")
+    content.price = value.price;
+  else if (value.price === null) content.price = null;
+  if (typeof value.durationMinutes === "number" || value.durationMinutes === null)
+    content.durationMinutes = value.durationMinutes;
+  if (typeof value.address === "string" || value.address === null) content.address = value.address;
+  if (
+    typeof value.visitorAccessInformation === "string" ||
+    value.visitorAccessInformation === null
+  ) {
+    content.visitorAccessInformation = value.visitorAccessInformation;
+  }
+  if (typeof value.meetingPoint === "string" || value.meetingPoint === null) {
+    content.meetingPoint = value.meetingPoint;
+  }
+  if (
+    value.venue === null ||
+    (isRecord(value.venue) &&
+      typeof value.venue.id === "string" &&
+      typeof value.venue.slug === "string" &&
+      typeof value.venue.name === "string")
+  ) {
+    content.venue = value.venue as TourismContent["venue"];
+  }
+  if (
+    value.operatingHours === null ||
+    (isRecord(value.operatingHours) &&
+      Object.values(value.operatingHours).every((hours) => typeof hours === "string"))
+  ) {
+    content.operatingHours = value.operatingHours as Record<string, string> | null;
+  }
+  if ("officialVisitorInformationUrl" in value) {
+    content.officialVisitorInformationUrl =
+      value.officialVisitorInformationUrl === null
+        ? null
+        : isSafeOfficialVisitorInformationUrl(value.officialVisitorInformationUrl)
+          ? value.officialVisitorInformationUrl
+          : null;
+  }
+  return content;
 }
 
 export async function fetchCategories(signal?: AbortSignal): Promise<Category[]> {
@@ -126,7 +217,9 @@ export async function fetchContent(
   ) {
     throw new TourismApiError("NaiTour returned incomplete pagination details.");
   }
-  const items = payload.items.filter(contentFrom);
+  const items = payload.items
+    .map(contentFrom)
+    .filter((item): item is TourismContent => item !== null);
   return { items, pagination: pagination as PageResult["pagination"] };
 }
 
@@ -137,7 +230,9 @@ export async function fetchContentDetail(
 ): Promise<TourismContent> {
   const payload: unknown = await getJson(`/api/v1/${kind}/${encodeURIComponent(slug)}`, signal);
   const key = kind === "attractions" ? "attraction" : "activity";
-  if (!isRecord(payload) || !contentFrom(payload[key]))
+  if (!isRecord(payload))
     throw new TourismApiError("NaiTour returned an unexpected detail response.");
-  return payload[key];
+  const content = contentFrom(payload[key]);
+  if (!content) throw new TourismApiError("NaiTour returned an unexpected detail response.");
+  return content;
 }

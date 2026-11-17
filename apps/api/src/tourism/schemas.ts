@@ -146,6 +146,7 @@ export const attractionCreateSchema = z
   .object({
     ...contentFields,
     address: z.string().trim().max(300).nullable().optional(),
+    visitorAccessInformation: z.string().trim().max(1000).nullable().optional(),
     operatingHours: z.record(z.string(), z.string().max(100)).optional(),
     entryFee: moneyValue.nullable().optional(),
   })
@@ -159,6 +160,8 @@ export const attractionUpdateSchema = attractionCreateSchema
 export const activityCreateSchema = z
   .object({
     ...contentFields,
+    attractionId: z.uuid().nullable().optional(),
+    meetingPoint: z.string().trim().max(300).nullable().optional(),
     price: moneyValue.nullable().optional(),
     durationMinutes: z.number().int().min(1).max(100_000).nullable().optional(),
   })

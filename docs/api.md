@@ -63,11 +63,33 @@ return `400 VALIDATION_ERROR`. Search uses PostgreSQL full-text indexes and para
 Prices are accepted with up to two decimal places and returned as decimal values with a three-letter
 currency code, defaulting to `KES`.
 
+Location matching is case-insensitive. Attraction filters search `locationName`, `address`, and
+reviewed visitor-access information. Activity filters also search the activity's own location and
+meeting point and the linked published attraction's area, address, and visitor-access information.
+Search normalizes straight and curly apostrophes, so `Lang'ata` and `Langata` match the same
+location. Attraction detail responses can include `visitorAccessInformation`. Activity responses
+include the linked public `venue`, its effective `locationName`, and inherited address/access
+information when the activity has no location override.
+
 All `/api/v1/admin/categories`, `/api/v1/admin/attractions`, and `/api/v1/admin/activities`
 management routes require an authenticated `ADMIN` account. Category deactivation hides it and its
 associated tourism content from public discovery; content is retained with a `DRAFT`, `PUBLISHED`,
 or `ARCHIVED` state. Duplicate unique slugs return a sanitized `409 CONFLICT` response. These are
 API capabilities only; a full administration dashboard is not implemented.
+
+Administrator activity create/update requests may set `attractionId` and `meetingPoint`; both are
+optional, and `attractionId: null` removes an existing venue link. The database restricts deleting
+an attraction while activities still reference it.
+
+The ADMIN attraction and activity list endpoints include each record's source URL, publisher,
+verification date, and supported facts when provenance is present. Public browse and detail routes
+do not return these provenance records. A public detail response may include the single
+`officialVisitorInformationUrl` field when a source uses a recognized official operator domain;
+publisher metadata and supported facts remain private. The frontend presents this as an
+“Official visitor information” link and opens it in a separate tab. Phase 3.5 content is created as `DRAFT` under inactive new
+categories; an administrator must review the sources, activate the category with `PATCH
+/api/v1/admin/categories/:id`, and publish reviewed content with the corresponding attraction or
+activity `PATCH` endpoint.
 
 ## Planned endpoints and functionality
 

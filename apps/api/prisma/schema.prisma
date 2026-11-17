@@ -76,22 +76,25 @@ model Category {
 }
 
 model Attraction {
-  id              String        @id @default(uuid()) @db.Uuid
-  slug            String        @unique @db.VarChar(160)
-  name            String        @db.VarChar(160)
-  description     String        @db.Text
-  locationName    String?       @map("location_name") @db.VarChar(160)
-  address         String?       @db.VarChar(300)
-  categoryId      String        @map("category_id") @db.Uuid
-  imageReferences String[]      @default([]) @map("image_references")
-  operatingHours  Json?         @map("operating_hours") @db.JsonB
-  entryFee        Decimal?      @map("entry_fee") @db.Decimal(12, 2)
-  currency        String        @default("KES") @db.Char(3)
-  status          ContentStatus @default(DRAFT)
-  publishedAt     DateTime?     @map("published_at") @db.Timestamptz(6)
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  category        Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  id                       String             @id @default(uuid()) @db.Uuid
+  slug                     String             @unique @db.VarChar(160)
+  name                     String             @db.VarChar(160)
+  description              String             @db.Text
+  locationName             String?            @map("location_name") @db.VarChar(160)
+  address                  String?            @db.VarChar(300)
+  visitorAccessInformation String?            @map("visitor_access_information") @db.VarChar(1000)
+  categoryId               String             @map("category_id") @db.Uuid
+  imageReferences          String[]           @default([]) @map("image_references")
+  operatingHours           Json?              @map("operating_hours") @db.JsonB
+  entryFee                 Decimal?           @map("entry_fee") @db.Decimal(12, 2)
+  currency                 String             @default("KES") @db.Char(3)
+  status                   ContentStatus      @default(DRAFT)
+  publishedAt              DateTime?          @map("published_at") @db.Timestamptz(6)
+  createdAt                DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+  category                 Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  activities               Activity[]
+  sources                  AttractionSource[]
 
   @@index([status, categoryId, name])
   @@index([status, locationName])
@@ -99,25 +102,58 @@ model Attraction {
 }
 
 model Activity {
-  id              String        @id @default(uuid()) @db.Uuid
-  slug            String        @unique @db.VarChar(160)
-  name            String        @db.VarChar(160)
-  description     String        @db.Text
-  locationName    String?       @map("location_name") @db.VarChar(160)
-  categoryId      String        @map("category_id") @db.Uuid
-  imageReferences String[]      @default([]) @map("image_references")
-  price           Decimal?      @db.Decimal(12, 2)
-  currency        String        @default("KES") @db.Char(3)
-  durationMinutes Int?          @map("duration_minutes")
-  status          ContentStatus @default(DRAFT)
-  publishedAt     DateTime?     @map("published_at") @db.Timestamptz(6)
-  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
-  category        Category      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  id              String           @id @default(uuid()) @db.Uuid
+  slug            String           @unique @db.VarChar(160)
+  name            String           @db.VarChar(160)
+  description     String           @db.Text
+  locationName    String?          @map("location_name") @db.VarChar(160)
+  meetingPoint    String?          @map("meeting_point") @db.VarChar(300)
+  attractionId    String?          @map("attraction_id") @db.Uuid
+  categoryId      String           @map("category_id") @db.Uuid
+  imageReferences String[]         @default([]) @map("image_references")
+  price           Decimal?         @db.Decimal(12, 2)
+  currency        String           @default("KES") @db.Char(3)
+  durationMinutes Int?             @map("duration_minutes")
+  status          ContentStatus    @default(DRAFT)
+  publishedAt     DateTime?        @map("published_at") @db.Timestamptz(6)
+  createdAt       DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+  category        Category         @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  attraction      Attraction?      @relation(fields: [attractionId], references: [id], onDelete: Restrict)
+  sources         ActivitySource[]
 
   @@index([status, categoryId, name])
   @@index([status, locationName])
+  @@index([attractionId])
   @@index([status, durationMinutes])
   @@index([status, price])
   @@map("activities")
+}
+
+model AttractionSource {
+  id             String     @id @default(uuid()) @db.Uuid
+  attractionId   String     @map("attraction_id") @db.Uuid
+  sourceUrl      String     @map("source_url") @db.VarChar(2048)
+  publisher      String     @db.VarChar(160)
+  verifiedAt     DateTime   @map("verified_at") @db.Date
+  supportedFacts String[]   @map("supported_facts")
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  attraction     Attraction @relation(fields: [attractionId], references: [id], onDelete: Cascade)
+
+  @@unique([attractionId, sourceUrl])
+  @@map("attraction_sources")
+}
+
+model ActivitySource {
+  id             String   @id @default(uuid()) @db.Uuid
+  activityId     String   @map("activity_id") @db.Uuid
+  sourceUrl      String   @map("source_url") @db.VarChar(2048)
+  publisher      String   @db.VarChar(160)
+  verifiedAt     DateTime @map("verified_at") @db.Date
+  supportedFacts String[] @map("supported_facts")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  activity       Activity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@unique([activityId, sourceUrl])
+  @@map("activity_sources")
 }

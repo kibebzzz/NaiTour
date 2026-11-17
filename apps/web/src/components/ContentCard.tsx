@@ -1,21 +1,5 @@
 import { useState } from "react";
-import type { ContentKind, TourismContent } from "../api/tourism.ts";
-
-function priceText(content: TourismContent): string {
-  const price = content.entryFee ?? content.price;
-  if (price === null || price === undefined) return "Price details available";
-  const amount = Number(price);
-  if (!Number.isFinite(amount)) return "Price details available";
-  try {
-    return new Intl.NumberFormat("en-KE", {
-      style: "currency",
-      currency: content.currency?.trim() || "KES",
-      maximumFractionDigits: 2,
-    }).format(amount);
-  } catch {
-    return `${content.currency?.trim() || "KES"} ${amount.toFixed(2)}`;
-  }
-}
+import { formatTourismPrice, type ContentKind, type TourismContent } from "../api/tourism.ts";
 
 export function ContentCard({ content, kind }: { content: TourismContent; kind: ContentKind }) {
   const [imageFailed, setImageFailed] = useState(false);
@@ -60,7 +44,9 @@ export function ContentCard({ content, kind }: { content: TourismContent; kind: 
           <h3 className="text-lg font-bold leading-snug text-stone-900 group-hover:text-teal-800">
             {content.name}
           </h3>
-          <span className="shrink-0 text-sm font-semibold text-teal-800">{priceText(content)}</span>
+          <span className="shrink-0 text-sm font-semibold text-teal-800">
+            {formatTourismPrice(content)}
+          </span>
         </div>
         <p className="mt-2 line-clamp-2 text-sm leading-6 text-stone-600">{content.description}</p>
         <div className="mt-4 flex items-center justify-between gap-3 text-sm text-stone-500">

@@ -87,11 +87,21 @@ if (mode === "migrate") {
   argumentsForCommand = [
     executable,
     "run",
+    "--no-file-parallelism",
     "tests/integration/auth.integration.test.ts",
     "tests/integration/tourism.integration.test.ts",
+    "tests/integration/tourism-import.integration.test.ts",
+    "tests/integration/location-correction-workflow.integration.test.ts",
+    "tests/integration/tourism-location.integration.test.ts",
+  ];
+} else if (mode === "locations") {
+  executable = process.execPath;
+  argumentsForCommand = [
+    "--experimental-strip-types",
+    "src/scripts/apply-test-location-corrections.ts",
   ];
 } else {
-  safeFailure("Use mode create, migrate, status, or integration.");
+  safeFailure("Use mode create, migrate, status, integration, or locations.");
   process.exit(1);
 }
 

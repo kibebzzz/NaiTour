@@ -60,6 +60,48 @@ role and active state from PostgreSQL. Tourism discovery endpoints are public an
 unpublished content and content assigned to inactive categories. Category and content management
 API routes require the ADMIN role; there is no administration dashboard in this phase.
 
+## Phase 3.5 tourism content provenance
+
+`AttractionSource` and `ActivitySource` keep the HTTPS source URL, publisher, verification date,
+and supported facts for each researched record. They are linked to their attraction or activity by
+foreign keys, and the same source URL cannot be attached twice to one record. The additive
+migration also enforces non-empty publishers and supported-fact lists. PostgreSQL check constraints
+remain in hand-written forward-only SQL because Prisma does not represent these checks directly;
+keep them when reviewing future migrations.
+
+### Phase 3.5 location data and activity venues
+
+Attractions have an optional `visitorAccessInformation` field. Activities have an optional
+`meetingPoint` and an optional `attractionId` relationship. The activity foreign key uses
+`ON DELETE RESTRICT`, so an attraction with linked activities cannot be removed accidentally.
+Standalone activities remain supported. When a linked activity has no location override, public
+responses expose its published attraction's verified area and address as the activity's effective
+location. Attraction and activity publication states remain independent; unpublished attraction
+details are not exposed through a public activity response.
+
+Public location filters search attraction area, address, and reviewed visitor-access information.
+Activity filters also search the activity's own area and meeting point and the linked published
+attraction's area, address, and visitor-access information. The parameterized query normalizes
+straight, curly, modifier, and omitted apostrophes so punctuated and unpunctuated forms of Lang'ata
+find the same verified area. Exact location corrections, activity-to-venue links, and official source URLs
+are documented in [tourism location data](./tourism-location-data.md).
+
+The migration adds nullable columns, a nullable foreign key, and the foreign-key index only. It does
+not update existing content or publication status. The current 19-record catalogue does not justify
+adding a PostgreSQL trigram extension solely for substring location filters; the test database does
+not currently have `pg_trgm`. PostgreSQL's ordinary B-tree indexes do not accelerate leading-wildcard
+`ILIKE` predicates. If the catalogue grows enough for those scans to matter, provision `pg_trgm`
+through the database administrator and add expression indexes that match the apostrophe-normalized
+search expression in a reviewed forward-only migration. The existing full-text GIN indexes remain
+unchanged.
+
+Initial import records are created as `DRAFT`; newly imported categories are inactive. No importer
+operation updates existing content, publishes a record, activates a category, or changes user,
+profile, or administrator records. The source manifest is in `apps/api/src/scripts/tourism-content.ts`.
+Location coordinates are not in the current schema, and image references have no rights or
+attribution fields, so the initial import leaves coordinates and images empty. Fees, operating
+hours, and activity durations are also omitted unless verified and approved.
+
 ## Planned for later phases
 
 Guide verification and document storage, availability, bookings, payments, messaging, reviews,

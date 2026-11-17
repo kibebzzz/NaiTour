@@ -41,6 +41,24 @@ async function requireActiveCategory(categoryId: string, response: Response): Pr
   return true;
 }
 
+async function requireAttractionExists(
+  attractionId: string | null,
+  response: Response,
+): Promise<boolean> {
+  if (attractionId === null) return true;
+  const attraction = await prisma.attraction.findUnique({
+    where: { id: attractionId },
+    select: { id: true },
+  });
+  if (!attraction) {
+    response.status(400).json({
+      error: { code: "INVALID_ATTRACTION", message: "Select an existing attraction." },
+    });
+    return false;
+  }
+  return true;
+}
+
 async function categoryIsActiveWhenPublishing(
   categoryId: string | undefined,
   status: string | undefined,
@@ -96,6 +114,9 @@ adminTourismRouter.get("/attractions", async (request, response) => {
               OR: [
                 { locationName: { contains: location, mode: "insensitive" as const } },
                 { address: { contains: location, mode: "insensitive" as const } },
+                {
+                  visitorAccessInformation: { contains: location, mode: "insensitive" as const },
+                },
               ],
             },
           ],
@@ -116,7 +137,19 @@ adminTourismRouter.get("/attractions", async (request, response) => {
       skip: (page - 1) * pageSize,
       take: pageSize,
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      include: { category: { select: { id: true, slug: true, name: true } } },
+      include: {
+        category: { select: { id: true, slug: true, name: true } },
+        sources: {
+          orderBy: { verifiedAt: "desc" },
+          select: {
+            id: true,
+            sourceUrl: true,
+            publisher: true,
+            verifiedAt: true,
+            supportedFacts: true,
+          },
+        },
+      },
     }),
     prisma.attraction.count({ where }),
   ]);
@@ -190,18 +223,48 @@ adminTourismRouter.get("/activities", async (request, response) => {
     minDuration,
     maxDuration,
   } = parsed.data;
+  const textConditions = [
+    ...(q
+      ? [
+          {
+            OR: [
+              { name: { contains: q, mode: "insensitive" as const } },
+              { description: { contains: q, mode: "insensitive" as const } },
+            ],
+          },
+        ]
+      : []),
+    ...(location
+      ? [
+          {
+            OR: [
+              { locationName: { contains: location, mode: "insensitive" as const } },
+              { meetingPoint: { contains: location, mode: "insensitive" as const } },
+              {
+                attraction: {
+                  is: {
+                    OR: [
+                      { locationName: { contains: location, mode: "insensitive" as const } },
+                      { address: { contains: location, mode: "insensitive" as const } },
+                      {
+                        visitorAccessInformation: {
+                          contains: location,
+                          mode: "insensitive" as const,
+                        },
+                      },
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ]
+      : []),
+  ];
   const where = {
     ...(status ? { status } : {}),
     ...(category ? { category: { slug: category } } : {}),
-    ...(q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" as const } },
-            { description: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
-    ...(location ? { locationName: { contains: location, mode: "insensitive" as const } } : {}),
+    ...(textConditions.length ? { AND: textConditions } : {}),
     ...(minPrice !== undefined || maxPrice !== undefined
       ? {
           price: {
@@ -225,7 +288,22 @@ adminTourismRouter.get("/activities", async (request, response) => {
       skip: (page - 1) * pageSize,
       take: pageSize,
       orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
-      include: { category: { select: { id: true, slug: true, name: true } } },
+      include: {
+        category: { select: { id: true, slug: true, name: true } },
+        attraction: {
+          select: { id: true, slug: true, name: true, locationName: true, address: true },
+        },
+        sources: {
+          orderBy: { verifiedAt: "desc" },
+          select: {
+            id: true,
+            sourceUrl: true,
+            publisher: true,
+            verifiedAt: true,
+            supportedFacts: true,
+          },
+        },
+      },
     }),
     prisma.activity.count({ where }),
   ]);
@@ -236,11 +314,17 @@ adminTourismRouter.post("/activities", async (request, response) => {
   const parsed = activityCreateSchema.safeParse(request.body);
   if (!parsed.success) return validationError(response, parsed.error.issues);
   if (!(await requireActiveCategory(parsed.data.categoryId, response))) return;
-  const { categoryId, ...data } = parsed.data;
+  if (
+    parsed.data.attractionId !== undefined &&
+    !(await requireAttractionExists(parsed.data.attractionId, response))
+  )
+    return;
+  const { categoryId, attractionId, ...data } = parsed.data;
   const activity = await prisma.activity.create({
     data: {
       ...data,
       category: { connect: { id: categoryId } },
+      ...(attractionId ? { attraction: { connect: { id: attractionId } } } : {}),
       publishedAt: parsed.data.status === "PUBLISHED" ? new Date() : null,
     },
   });
@@ -270,12 +354,22 @@ adminTourismRouter.patch("/activities/:id", async (request, response) => {
   ) {
     return;
   }
-  const { categoryId, ...data } = parsed.data;
+  if (
+    parsed.data.attractionId !== undefined &&
+    !(await requireAttractionExists(parsed.data.attractionId, response))
+  )
+    return;
+  const { categoryId, attractionId, ...data } = parsed.data;
   const activity = await prisma.activity.update({
     where: { id: params.data.id },
     data: {
       ...data,
       ...(categoryId ? { category: { connect: { id: categoryId } } } : {}),
+      ...(attractionId !== undefined
+        ? attractionId
+          ? { attraction: { connect: { id: attractionId } } }
+          : { attraction: { disconnect: true } }
+        : {}),
       ...(parsed.data.status !== undefined
         ? { publishedAt: parsed.data.status === "PUBLISHED" ? new Date() : null }
         : {}),

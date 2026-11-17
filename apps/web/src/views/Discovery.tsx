@@ -3,6 +3,7 @@ import {
   fetchCategories,
   fetchContent,
   fetchContentDetail,
+  formatTourismPrice,
   type ContentFilters,
   type ContentKind,
   type TourismContent,
@@ -701,21 +702,7 @@ export function DetailPage({
       </main>
     );
 
-  const amount = content.entryFee ?? content.price;
-  const price =
-    amount == null
-      ? "Price not listed"
-      : (() => {
-          try {
-            return new Intl.NumberFormat("en-KE", {
-              style: "currency",
-              currency: content.currency?.trim() || "KES",
-              maximumFractionDigits: 2,
-            }).format(Number(amount));
-          } catch {
-            return `${content.currency?.trim() || "KES"} ${amount}`;
-          }
-        })();
+  const price = formatTourismPrice(content);
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12 lg:px-10">
       <button
@@ -752,6 +739,24 @@ export function DetailPage({
               {content.locationName || "Nairobi, Kenya"}
               {content.address ? ` · ${content.address}` : ""}
             </p>
+            {content.venue ? (
+              <p className="mt-2 text-sm font-medium text-teal-800">
+                Experience at {content.venue.name}
+              </p>
+            ) : null}
+            {content.meetingPoint ? (
+              <p className="mt-2 text-sm text-stone-600">Meeting point: {content.meetingPoint}</p>
+            ) : null}
+            {content.visitorAccessInformation ? (
+              <section className="mt-6 rounded-2xl border border-teal-100 bg-teal-50/70 p-5">
+                <h2 className="text-sm font-bold uppercase tracking-[0.12em] text-teal-900">
+                  Visitor access information
+                </h2>
+                <p className="mt-2 text-sm leading-6 text-stone-700">
+                  {content.visitorAccessInformation}
+                </p>
+              </section>
+            ) : null}
             <div className="mt-8 whitespace-pre-line text-base leading-8 text-stone-700">
               {content.description}
             </div>
@@ -780,6 +785,16 @@ export function DetailPage({
             <p className="mt-4 text-sm leading-6 text-stone-600">
               Details are provided by NaiTour’s published listing.
             </p>
+            {content.officialVisitorInformationUrl ? (
+              <a
+                className="mt-4 inline-flex text-sm font-semibold text-teal-800 underline-offset-4 hover:underline"
+                href={content.officialVisitorInformationUrl}
+                rel="noopener noreferrer"
+                target="_blank"
+              >
+                Official visitor information
+              </a>
+            ) : null}
           </aside>
         </div>
       </article>
