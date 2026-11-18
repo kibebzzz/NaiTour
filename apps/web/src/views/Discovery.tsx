@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import {
   fetchCategories,
   fetchContent,
@@ -12,6 +12,45 @@ import { ContentCard, EmptyState, ErrorState, LoadingState } from "../components
 
 type RouteInfo = { path: string; search: string };
 type DiscoveryProps = { onNavigate: (path: string) => void };
+
+function RevealSection({ children, className = "", ...sectionProps }: ComponentProps<"section">) {
+  const sectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const section = sectionRef.current;
+    if (!section) return;
+
+    try {
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!("IntersectionObserver" in window)) return;
+
+      const observer = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (!entry.isIntersecting) continue;
+            section.setAttribute(
+              "data-motion-state",
+              section.contains(document.activeElement) ? "visible" : "entering",
+            );
+            observer.unobserve(section);
+          }
+        },
+        { threshold: 0.08, rootMargin: "0px 0px -32px 0px" },
+      );
+      observer.observe(section);
+      return () => observer.disconnect();
+    } catch {
+      // Motion is optional. If the browser cannot observe the section, leave it visible.
+      section.removeAttribute("data-motion-state");
+    }
+  }, []);
+
+  return (
+    <section className={`naitour-reveal ${className}`.trim()} ref={sectionRef} {...sectionProps}>
+      {children}
+    </section>
+  );
+}
 
 function readRoute(): RouteInfo {
   return { path: window.location.pathname, search: window.location.search };
@@ -79,19 +118,19 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
       <section className="relative overflow-hidden bg-teal-900 text-white">
         <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_var(--tw-gradient-stops))] from-teal-700/80 via-teal-900 to-stone-950" />
         <div className="relative mx-auto grid max-w-7xl items-center gap-10 px-5 py-16 sm:px-8 sm:py-20 lg:grid-cols-[1.1fr_0.9fr] lg:px-10 lg:py-24">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-amber-200">
+          <div className="naitour-hero-copy">
+            <p className="naitour-hero-item text-xs font-bold uppercase tracking-[0.24em] text-amber-200">
               Nairobi, seen differently
             </p>
-            <h1 className="mt-5 max-w-3xl text-4xl font-bold leading-tight sm:text-5xl lg:text-6xl">
+            <h1 className="naitour-hero-item mt-5 max-w-3xl text-4xl font-bold leading-tight sm:text-5xl lg:text-6xl">
               Find your own way into the city.
             </h1>
-            <p className="mt-5 max-w-xl text-base leading-7 text-teal-50 sm:text-lg">
+            <p className="naitour-hero-item mt-5 max-w-xl text-base leading-7 text-teal-50 sm:text-lg">
               From leafy paths and living history to new ways of seeing Nairobi, start with a place
               or experience that speaks to you.
             </p>
             <form
-              className="mt-8 flex max-w-2xl flex-col gap-2 rounded-2xl bg-white p-2 shadow-xl shadow-stone-950/20 sm:flex-row"
+              className="naitour-hero-item mt-8 flex max-w-2xl flex-col gap-2 rounded-2xl bg-white p-2 shadow-xl shadow-stone-950/20 sm:flex-row"
               onSubmit={search}
               role="search"
             >
@@ -112,7 +151,7 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
                 Search Nairobi
               </button>
             </form>
-            <div className="mt-5 flex flex-wrap gap-3">
+            <div className="naitour-hero-item mt-5 flex flex-wrap gap-3">
               <button
                 className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
                 onClick={() => onNavigate("/attractions")}
@@ -129,7 +168,7 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
               </button>
             </div>
           </div>
-          <div className="hidden min-h-[300px] items-end rounded-[2rem] border border-white/20 bg-[linear-gradient(145deg,rgba(13,148,136,.55),rgba(15,23,42,.75)),radial-gradient(ellipse_at_70%_25%,rgba(253,230,138,.55),transparent_35%)] p-8 lg:flex">
+          <div className="naitour-hero-panel hidden min-h-[300px] items-end rounded-[2rem] border border-white/20 bg-[linear-gradient(145deg,rgba(13,148,136,.55),rgba(15,23,42,.75)),radial-gradient(ellipse_at_70%_25%,rgba(253,230,138,.55),transparent_35%)] p-8 lg:flex">
             <div className="max-w-xs rounded-2xl border border-white/15 bg-stone-950/25 p-5 backdrop-blur-sm">
               <p className="text-sm font-semibold text-amber-200">Karibu Nairobi</p>
               <p className="mt-2 text-lg font-semibold leading-7">
@@ -141,7 +180,7 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
       </section>
 
       <div className="mx-auto max-w-7xl space-y-16 px-5 py-12 sm:px-8 sm:py-16 lg:px-10">
-        <section aria-labelledby="category-heading">
+        <RevealSection aria-labelledby="category-heading">
           <div className="flex flex-wrap items-end justify-between gap-4">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-700">
@@ -174,7 +213,7 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
           </div>
           <div className="mt-6">
             {homeData.loading ? (
-              <div className="h-20 animate-pulse rounded-2xl bg-stone-200" />
+              <div className="naitour-skeleton h-20 rounded-2xl bg-stone-200" />
             ) : homeData.error ? (
               <ErrorState message={homeData.error} onRetry={homeData.retry} />
             ) : homeData.value?.categories.length ? (
@@ -199,7 +238,7 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
               />
             )}
           </div>
-        </section>
+        </RevealSection>
 
         <FeaturedSection
           title="Places worth a closer look"
@@ -246,7 +285,7 @@ function FeaturedSection({
   onBrowse: () => void;
 }) {
   return (
-    <section aria-labelledby={`${kind}-featured-heading`}>
+    <RevealSection aria-labelledby={`${kind}-featured-heading`}>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
         <div>
           <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-700">{eyebrow}</p>
@@ -277,7 +316,7 @@ function FeaturedSection({
           message="We’ll show places and experiences here as soon as they are added to NaiTour."
         />
       )}
-    </section>
+    </RevealSection>
   );
 }
 
@@ -497,10 +536,12 @@ export function BrowsePage({ kind, onNavigate }: DiscoveryProps & { kind: Conten
         </p>
       ) : null}
       <div className="mb-5 flex items-center justify-between gap-3">
-        <p className="text-sm text-stone-600">
-          {results.value
-            ? `${results.value.pagination.totalItems} ${kindLabel(kind).toLowerCase()} found`
-            : "Browse published content"}
+        <p className="text-sm text-stone-600" role="status" aria-live="polite" aria-atomic="true">
+          {results.loading
+            ? "Updating results…"
+            : results.value
+              ? `${results.value.pagination.totalItems} ${kindLabel(kind).toLowerCase()} found`
+              : "Browse published content"}
         </p>
         <button
           className="text-sm font-semibold text-teal-800 hover:underline"

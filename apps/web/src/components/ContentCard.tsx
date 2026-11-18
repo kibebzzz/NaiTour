@@ -7,7 +7,7 @@ export function ContentCard({ content, kind }: { content: TourismContent; kind: 
 
   return (
     <a
-      className="group overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-teal-700 focus:ring-offset-2"
+      className="naitour-content-card group overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm focus:outline-none"
       href={`/${kind}/${encodeURIComponent(content.slug)}`}
       data-naitour-link
       onClick={(event) => {
@@ -23,7 +23,7 @@ export function ContentCard({ content, kind }: { content: TourismContent; kind: 
         {image && !imageFailed ? (
           <img
             alt={content.name}
-            className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
+            className="naitour-card-image h-full w-full object-cover"
             loading="lazy"
             onError={() => setImageFailed(true)}
             src={image}
@@ -65,11 +65,11 @@ export function LoadingState({ label = "Finding places and experiences…" }: { 
     <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3" aria-label={label} aria-busy="true">
       {[0, 1, 2].map((item) => (
         <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white" key={item}>
-          <div className="aspect-[16/10] animate-pulse bg-stone-200" />
+          <div className="naitour-skeleton aspect-[16/10] bg-stone-200" />
           <div className="space-y-3 p-5">
-            <div className="h-5 w-2/3 animate-pulse rounded bg-stone-200" />
-            <div className="h-4 w-full animate-pulse rounded bg-stone-100" />
-            <div className="h-4 w-1/2 animate-pulse rounded bg-stone-100" />
+            <div className="naitour-skeleton h-5 w-2/3 rounded bg-stone-200" />
+            <div className="naitour-skeleton h-4 w-full rounded bg-stone-100" />
+            <div className="naitour-skeleton h-4 w-1/2 rounded bg-stone-100" />
           </div>
         </div>
       ))}

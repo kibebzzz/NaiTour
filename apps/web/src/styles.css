@@ -7,3 +7,178 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
+
+html {
+  scroll-behavior: auto;
+}
+
+button,
+a,
+input,
+select,
+textarea {
+  transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+  transition-duration: 160ms;
+  transition-timing-function: ease-out;
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 3px solid rgb(15 118 110 / 75%);
+  outline-offset: 3px;
+}
+
+.naitour-route-enter {
+  min-height: 1px;
+}
+
+.naitour-skeleton {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.naitour-skeleton::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 55%) 48%, transparent 76%);
+  content: "";
+  transform: translateX(-100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .naitour-route-enter {
+    animation: naitour-route-arrive 220ms ease-out both;
+  }
+
+  .naitour-hero-item {
+    animation: naitour-hero-arrive 520ms cubic-bezier(0.2, 0.7, 0.25, 1) both;
+  }
+
+  .naitour-hero-copy > :nth-child(1) {
+    animation-delay: 40ms;
+  }
+
+  .naitour-hero-copy > :nth-child(2) {
+    animation-delay: 100ms;
+  }
+
+  .naitour-hero-copy > :nth-child(3) {
+    animation-delay: 160ms;
+  }
+
+  .naitour-hero-copy > :nth-child(4) {
+    animation-delay: 220ms;
+  }
+
+  .naitour-hero-copy > :nth-child(5) {
+    animation-delay: 280ms;
+  }
+
+  .naitour-hero-panel {
+    animation: naitour-hero-arrive 600ms cubic-bezier(0.2, 0.7, 0.25, 1) 180ms both;
+  }
+
+  .naitour-reveal[data-motion-state="entering"] {
+    animation: naitour-section-arrive 460ms ease-out both;
+  }
+
+  .naitour-skeleton::after {
+    animation: naitour-shimmer 1.5s ease-in-out infinite;
+  }
+
+  button:active,
+  a:active {
+    transform: scale(0.985);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .naitour-content-card {
+    transition:
+      transform 200ms ease-out,
+      box-shadow 200ms ease-out;
+  }
+
+  .naitour-content-card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 14px 30px rgb(28 25 23 / 12%);
+  }
+
+  .naitour-card-image {
+    transition: transform 500ms cubic-bezier(0.2, 0.7, 0.25, 1);
+  }
+
+  .naitour-content-card:hover .naitour-card-image {
+    transform: scale(1.035);
+  }
+}
+
+@keyframes naitour-route-arrive {
+  from {
+    opacity: 0.82;
+    transform: translateY(5px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes naitour-hero-arrive {
+  from {
+    opacity: 0.35;
+    transform: translateY(10px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes naitour-section-arrive {
+  from {
+    opacity: 0.65;
+    transform: translateY(8px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes naitour-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  .naitour-route-enter,
+  .naitour-hero-item,
+  .naitour-hero-panel,
+  .naitour-reveal[data-motion-state="entering"],
+  .naitour-skeleton::after {
+    animation: none !important;
+  }
+
+  .naitour-content-card,
+  .naitour-content-card:hover,
+  .naitour-card-image,
+  .naitour-content-card:hover .naitour-card-image,
+  button:active,
+  a:active {
+    transform: none !important;
+  }
+}

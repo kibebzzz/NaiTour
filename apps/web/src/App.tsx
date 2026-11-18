@@ -395,20 +395,24 @@ function App() {
             </div>
           </main>
         )
-      ) : path === "/attractions" ? (
-        <BrowsePage kind="attractions" onNavigate={navigate} />
-      ) : path === "/activities" ? (
-        <BrowsePage kind="activities" onNavigate={navigate} />
-      ) : path === "/search" ? (
-        <SearchPage onNavigate={navigate} />
-      ) : detailMatch ? (
-        <DetailPage
-          kind={detailMatch[1] as "attractions" | "activities"}
-          slug={detailMatch[2]}
-          onNavigate={navigate}
-        />
       ) : (
-        <DiscoveryHome onNavigate={navigate} />
+        <div className="naitour-route-enter" key={`${path}${search}`}>
+          {path === "/attractions" ? (
+            <BrowsePage kind="attractions" onNavigate={navigate} />
+          ) : path === "/activities" ? (
+            <BrowsePage kind="activities" onNavigate={navigate} />
+          ) : path === "/search" ? (
+            <SearchPage onNavigate={navigate} />
+          ) : detailMatch ? (
+            <DetailPage
+              kind={detailMatch[1] as "attractions" | "activities"}
+              slug={detailMatch[2]}
+              onNavigate={navigate}
+            />
+          ) : (
+            <DiscoveryHome onNavigate={navigate} />
+          )}
+        </div>
       )}
       <footer className="border-t border-stone-200 bg-white px-5 py-7 text-center text-sm text-stone-500">
         <span className="font-semibold text-teal-800">NaiTour</span> · Discover Nairobi, locally.
