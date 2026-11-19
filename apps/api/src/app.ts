@@ -6,6 +6,8 @@ import { authRouter } from "./routes/auth.ts";
 import { profileRouter } from "./routes/profile.ts";
 import { adminRouter } from "./routes/admin.ts";
 import { adminTourismRouter } from "./routes/admin-tourism.ts";
+import { adminEntranceRouter } from "./routes/admin-entrances.ts";
+import { adminGeneralLocationRouter } from "./routes/admin-general-locations.ts";
 import { tourismRouter } from "./routes/tourism.ts";
 import { prisma } from "./db/prisma.ts";
 import { errorHandler } from "./middleware/error-handler.ts";
@@ -34,6 +36,8 @@ app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/profile", profileRouter);
 app.use("/api/v1/admin", adminRouter);
 app.use("/api/v1/admin", adminTourismRouter);
+app.use("/api/v1/admin", adminEntranceRouter);
+app.use("/api/v1/admin", adminGeneralLocationRouter);
 app.use("/api/v1", tourismRouter);
 
 app.use((_request, response) => {

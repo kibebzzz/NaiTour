@@ -12,6 +12,58 @@ html {
   scroll-behavior: auto;
 }
 
+.map-surface {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  height: clamp(20rem, 56vh, 38rem);
+  min-height: 20rem;
+}
+
+.map-surface .leaflet-container {
+  font-family: inherit;
+}
+
+.map-surface .leaflet-marker-icon:focus-visible,
+.map-surface .leaflet-control-zoom a:focus-visible {
+  outline: 3px solid rgb(15 118 110 / 85%);
+  outline-offset: 2px;
+}
+
+.general-location-marker-shell {
+  border: 0;
+  background: transparent;
+}
+
+.general-location-marker {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border: 3px solid white;
+  border-radius: 9999px;
+  background: #a16207;
+  box-shadow: 0 1px 5px rgb(28 25 23 / 45%);
+}
+
+.general-location-marker-shell:focus-visible .general-location-marker {
+  outline: 3px solid #0f766e;
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .map-surface .leaflet-zoom-animated,
+  .map-surface .leaflet-fade-anim .leaflet-tile,
+  .map-surface .leaflet-fade-anim .leaflet-popup {
+    transition: none !important;
+  }
+}
+
+@media (max-width: 640px) {
+  .map-surface {
+    height: clamp(20rem, 50vh, 30rem);
+  }
+}
+
 button,
 a,
 input,

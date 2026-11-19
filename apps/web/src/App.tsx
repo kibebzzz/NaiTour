@@ -1,5 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowsePage, DetailPage, DiscoveryHome, SearchPage } from "./views/Discovery.tsx";
+
+const MapDiscovery = lazy(() => import("./views/MapDiscovery.tsx"));
 
 type Role = "TOURIST" | "GUIDE";
 type Session = {
@@ -56,6 +58,13 @@ function SiteHeader({
           >
             Activities
           </button>
+          <button
+            className="text-sm font-semibold text-stone-700 hover:text-teal-800"
+            onClick={() => onNavigate("/map")}
+            type="button"
+          >
+            Map
+          </button>
         </nav>
         <div className="flex items-center gap-2">
           {session ? (
@@ -108,6 +117,13 @@ function SiteHeader({
           type="button"
         >
           Activities
+        </button>
+        <button
+          className="text-sm font-semibold text-stone-700"
+          onClick={() => onNavigate("/map")}
+          type="button"
+        >
+          Map
         </button>
       </nav>
     </header>
@@ -403,6 +419,19 @@ function App() {
             <BrowsePage kind="activities" onNavigate={navigate} />
           ) : path === "/search" ? (
             <SearchPage onNavigate={navigate} />
+          ) : path === "/map" ? (
+            <Suspense
+              fallback={
+                <main
+                  className="mx-auto max-w-7xl px-5 py-12 text-sm text-stone-600 sm:px-8 lg:px-10"
+                  role="status"
+                >
+                  Loading the map experience…
+                </main>
+              }
+            >
+              <MapDiscovery onNavigate={navigate} />
+            </Suspense>
           ) : detailMatch ? (
             <DetailPage
               kind={detailMatch[1] as "attractions" | "activities"}

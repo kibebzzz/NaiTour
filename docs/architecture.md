@@ -102,6 +102,36 @@ Location coordinates are not in the current schema, and image references have no
 attribution fields, so the initial import leaves coordinates and images empty. Fees, operating
 hours, and activity durations are also omitted unless verified and approved.
 
+## Phase 4A verified attraction entrances
+
+`AttractionEntrance` stores multiple visitor entrances per attraction, with an identifier, name,
+latitude and longitude (`Decimal(9,6)`), optional visitor access notes and accuracy estimate,
+verification state, review/archive metadata, and administrator reviewer relationships.
+PostgreSQL check constraints enforce coordinate bounds, positive accuracy estimates, non-empty
+identifiers/names, and status-consistent verification and archive fields. `AttractionEntranceSource`
+records HTTPS provenance, publisher, source verification date, supported facts, its own review state,
+and reviewer. New or edited sources are pending until explicitly approved by an administrator.
+Approved sources must support the entrance identity and coordinates before an administrator can
+verify an entrance; visitor-access notes require corresponding approved source evidence. Editing an
+entrance or updating/rejecting/archiving supporting source evidence invalidates verification.
+
+The entrance-to-attraction and source-to-entrance foreign keys use `ON DELETE RESTRICT`; entrance
+and source records are archived rather than deleted. Public map and detail responses return only
+verified entrances for published attractions in active categories. Public projections exclude review
+notes, administrator identities, and internal source-management details. Entrances are not required
+for text-based attraction discovery. Activities reuse the existing optional attraction relationship
+instead of duplicating coordinates.
+
+The two Phase 4A migrations are forward-only and additive: the first creates the entrance and source
+status enums, two tables, indexes, check constraints, foreign keys, and source-review metadata; the
+second constrains supported source facts to the documented allowlist. The applied first migration is
+kept unchanged. Existing accounts, profiles, tourism records, categories, publication states, and
+existing source records are not deleted or reset. Leaflet rendering and OpenStreetMap tile loading belong to Phase 4B;
+Phase 4A adds no map-rendering dependency, paid service, key, or billing configuration. The public
+OpenStreetMap raster tile service is suitable only for low-volume use that follows its
+[tile usage policy](https://operations.osmfoundation.org/policies/tiles/); it has no service guarantee
+and bulk downloads or prefetching are prohibited.
+
 ## Planned for later phases
 
 Guide verification and document storage, availability, bookings, payments, messaging, reviews,
@@ -122,3 +152,23 @@ in their respective roadmap phases.
   callbacks are validated and processed idempotently, with reconciliation support.
 
 See [API conventions](./api.md) for the initial REST boundary.
+
+## Phase 4B maps and nearby discovery
+
+The public React map is loaded only on the map route or an attraction detail that has map locations. It uses Leaflet with the existing public `GET /api/v1/attractions/map` endpoint. The API supplies verified entrances when present and otherwise an active, sourced general attraction point, and only for published attractions in active categories. Public objects identify `VERIFIED_ENTRANCE` and `GENERAL_ATTRACTION_POINT` separately. Detail responses supply the same safe location projection. Activities reuse their existing attraction relationship and do not duplicate coordinates.
+
+Map tiles are configurable with the public Vite variables in `apps/web/.env.example`. The default is the standard OpenStreetMap HTTPS raster tile endpoint. This has no API key or billing requirement, but the public tile servers are best-effort community infrastructure for low-volume development and academic demonstrations, not unrestricted production traffic. The UI does not prefetch or bulk-download tiles, and the browser cache is left intact. Respect the [OpenStreetMap tile usage policy](https://operations.osmfoundation.org/policies/tiles/), visible attribution and each alternate provider's terms before changing providers or deploying at scale.
+
+Browser geolocation is requested only after a visitor chooses **Near Me**. NaiTour keeps the coordinates in page memory and does not send them to its API or persist them. Nearby sorting uses Haversine straight-line distance to each attraction's nearest verified entrance, falling back to a general point only when there is no verified entrance. Visitors can filter by 5, 10, 25, or 50 km, or show all distances; the default radius is 25 km. Opening directions requires separate disclosure and confirmation because the external OpenStreetMap directions link includes the visitor's current coordinates. Normal tile requests disclose standard browser connection metadata, such as IP address and page referrer, to the configured tile provider; visitor coordinates are not attached to tile requests. If map data or tiles are unavailable, the mapped attraction list and normal text discovery remain available.
+
+## Phase 4C general attraction points
+
+`AttractionGeneralLocation` stores at most one separately sourced general point per attraction. It is distinct from `AttractionEntrance`, which remains the only representation of a verified visitor gate or entrance. General locations carry an explicit `GENERAL_ATTRACTION_POINT` type, coordinates, optional accuracy estimate, HTTPS source URL, publisher, source-check date, supported facts, and an active flag. Coordinate bounds, positive accuracy, source attribution, and required location/coordinate facts are constrained in the API and database. The additive migration creates only a new enum and table with indexes and a restrictive attraction foreign key; it does not alter or backfill existing tourism or account records.
+
+For public map and attraction-detail responses, verified entrances are preferred: when an attraction has one or more verified entrances, only those entrances are returned as map destinations. Otherwise, an active general point may be returned with an explicit approximate-point type and source citation. Both paths still require a published attraction and active category. General-point provenance facts and administrator review data are not exposed publicly. General points can be corrected with refreshed coordinate provenance or deactivated through ADMIN-only endpoints. They are not promoted to entrances and do not change publication state.
+
+The guarded import command reads `apps/api/src/data/general-attraction-location-manifest.ts`. It defaults to a read-only preview, reports duplicates and ineligible or missing attraction slugs, validates source attribution and coordinates, checks the selected local database target, and creates only missing rows in a serializable transaction after an exact typed confirmation. A batch is blocked before writes if any candidate is not published, its category is inactive, or it already has a verified entrance; the transaction rechecks the preview to avoid partial or stale updates. No coordinates are inferred from neighbourhood labels or entrance coordinates. The reviewed manifest contains five sourced general points for Giraffe Centre, Karen Blixen Museum, Nairobi National Museum, Nairobi Gallery, and Nairobi Safari Walk. In `naitour_dev`, these points are active; Karura Forest uses its separately verified Gate A entrance. Example preview: `npm run content:general-locations -- --target=naitour_test`. Applying requires `--apply` and the exact confirmation printed by the script for the selected target.
+
+## Development-tooling security note
+
+The 2026-11-19 `npm audit` report lists seven moderate dependency paths for GHSA-g3hv-75wg-m249, a Minimatch denial-of-service advisory involving glob-parts amplification. The affected path is through the development-only `@typescript-eslint/typescript-estree@8.72.2` toolchain to `minimatch@10.2.6`; no production runtime dependency is implicated. The separate `minimatch@3.1.5` and `picomatch@4.0.7` entries were not flagged by that report. No automatic or forced upgrade has been applied. Recheck the audit and review a compatible tooling update before public production deployment.

@@ -93,6 +93,8 @@ if (mode === "migrate") {
     "tests/integration/tourism-import.integration.test.ts",
     "tests/integration/location-correction-workflow.integration.test.ts",
     "tests/integration/tourism-location.integration.test.ts",
+    "tests/integration/tourism-entrances.integration.test.ts",
+    "tests/integration/tourism-general-locations.integration.test.ts",
   ];
 } else if (mode === "locations") {
   executable = process.execPath;

@@ -24,6 +24,7 @@
     "db:test:status": "npm run db:test:status --workspace @naitour/api",
     "db:test:locations": "npm run db:test:locations --workspace @naitour/api",
     "content:import": "npm run content:import --workspace @naitour/api --",
+    "content:general-locations": "npm run content:general-locations --workspace @naitour/api --",
     "content:locations:preview:dev": "npm run content:locations:preview:dev --workspace @naitour/api",
     "content:locations:apply:dev": "npm run content:locations:apply:dev --workspace @naitour/api --",
     "content:locations:verify:dev": "npm run content:locations:verify:dev --workspace @naitour/api",

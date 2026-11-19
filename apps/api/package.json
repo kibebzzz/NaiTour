@@ -19,6 +19,7 @@
     "db:check": "node --experimental-strip-types src/scripts/check-db.ts",
     "admin:create": "node --experimental-strip-types src/scripts/create-admin.ts",
     "content:import": "node --experimental-strip-types src/scripts/import-tourism.ts",
+    "content:general-locations": "node --experimental-strip-types src/scripts/import-general-attraction-locations.ts",
     "content:locations:preview:dev": "node --experimental-strip-types src/scripts/preview-dev-location-corrections.ts",
     "content:locations:apply:dev": "node --experimental-strip-types src/scripts/apply-dev-location-corrections.ts",
     "content:locations:verify:dev": "node --experimental-strip-types src/scripts/verify-dev-location-corrections.ts",

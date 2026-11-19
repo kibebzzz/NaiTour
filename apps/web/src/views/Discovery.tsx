@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type FormEvent,
+} from "react";
 import {
   fetchCategories,
   fetchContent,
@@ -6,9 +14,13 @@ import {
   formatTourismPrice,
   type ContentFilters,
   type ContentKind,
+  type MapLocationItem,
   type TourismContent,
 } from "../api/tourism.ts";
 import { ContentCard, EmptyState, ErrorState, LoadingState } from "../components/ContentCard.tsx";
+import { MapComponentBoundary } from "../components/MapComponentBoundary.tsx";
+
+const LazyLeafletMap = lazy(() => import("../components/LeafletMap.tsx"));
 
 type RouteInfo = { path: string; search: string };
 type DiscoveryProps = { onNavigate: (path: string) => void };
@@ -744,6 +756,19 @@ export function DetailPage({
     );
 
   const price = formatTourismPrice(content);
+  const mapLocations: MapLocationItem[] =
+    kind === "attractions"
+      ? (content.mapLocations ?? content.entrances ?? []).map((location) => ({
+          location,
+          attraction: {
+            id: content.id,
+            slug: content.slug,
+            name: content.name,
+            locationName: content.locationName,
+            category: { slug: content.category.slug, name: content.category.name },
+          },
+        }))
+      : [];
   return (
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12 lg:px-10">
       <button
@@ -839,6 +864,70 @@ export function DetailPage({
           </aside>
         </div>
       </article>
+      {mapLocations.length ? (
+        <section
+          className="mt-8 rounded-3xl border border-stone-200 bg-white p-5 shadow-sm sm:p-7"
+          aria-labelledby="attraction-map-heading"
+        >
+          <h2 className="text-xl font-bold text-stone-900" id="attraction-map-heading">
+            {mapLocations.some(({ location }) => location.locationType === "VERIFIED_ENTRANCE")
+              ? "Verified visitor entrances"
+              : "Approximate attraction location"}
+          </h2>
+          <p className="mt-2 max-w-3xl text-sm leading-6 text-stone-600">
+            {mapLocations.some(({ location }) => location.locationType === "VERIFIED_ENTRANCE")
+              ? "These coordinates identify administrator-reviewed visitor entrances. Select a marker for entrance details."
+              : "Approximate attraction location – entrance not confirmed. This sourced point helps identify the general attraction area and may not be a visitor entrance."}
+          </p>
+          <MapComponentBoundary
+            fallback={
+              <p className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-900" role="status">
+                The interactive map could not start. Attraction location details are listed below.
+              </p>
+            }
+          >
+            <Suspense
+              fallback={
+                <p className="mt-4 text-sm text-stone-600" role="status">
+                  Loading entrance map…
+                </p>
+              }
+            >
+              <LazyLeafletMap className="mt-4" locations={mapLocations} onNavigate={onNavigate} />
+            </Suspense>
+          </MapComponentBoundary>
+          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+            {mapLocations.map(({ location }) => (
+              <li className="rounded-xl bg-stone-50 p-4" key={location.id}>
+                <p className="font-semibold text-stone-900">
+                  {location.locationType === "VERIFIED_ENTRANCE"
+                    ? `Verified visitor entrance: ${location.name}`
+                    : "Approximate attraction location – entrance not confirmed."}
+                </p>
+                {location.visitorAccessNotes ? (
+                  <p className="mt-1 text-sm leading-5 text-stone-600">
+                    {location.visitorAccessNotes}
+                  </p>
+                ) : null}
+                {location.locationType === "GENERAL_ATTRACTION_POINT" ? (
+                  <p className="mt-1 text-sm text-stone-600">
+                    Location source: {location.source.publisher} (checked{" "}
+                    {location.source.checkedAt}).{" "}
+                    <a
+                      className="font-semibold text-teal-800 underline underline-offset-2"
+                      href={location.source.url}
+                      rel="noopener noreferrer"
+                      target="_blank"
+                    >
+                      View location source
+                    </a>
+                  </p>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
       <div className="mt-6 flex gap-3">
         <button
           className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
