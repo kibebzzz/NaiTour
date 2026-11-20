@@ -40,23 +40,107 @@ enum GeneralAttractionLocationType {
   GENERAL_ATTRACTION_POINT
 }
 
+enum GuideVerificationStatus {
+  DRAFT
+  PENDING
+  VERIFIED
+  REJECTED
+  SUSPENDED
+}
+
+enum GuideVerificationEventType {
+  APPLICATION_SUBMITTED
+  APPLICATION_RESUBMITTED
+  APPLICATION_REJECTED
+  APPLICATION_APPROVED
+  APPLICATION_SUSPENDED
+  APPLICATION_REACTIVATED
+  VERIFIED_PROFILE_EDITED
+}
+
+enum GuideProfilePhotoReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUPERSEDED
+  PURGE_PENDING
+  PURGED
+}
+
+enum GuideVerificationDocumentType {
+  IDENTITY
+  PROFESSIONAL_LICENSE
+  QUALIFICATION
+}
+
+enum GuideVerificationDocumentReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUPERSEDED
+  PURGE_PENDING
+  PURGED
+}
+
+enum GuideDocumentRetentionHoldReason {
+  ACTIVE_APPEAL
+  LEGAL_REQUIREMENT
+  OTHER
+}
+
 model User {
-  id                    String                     @id @default(uuid()) @db.Uuid
-  email                 String                     @unique @db.VarChar(320)
-  passwordHash          String                     @map("password_hash") @db.VarChar(255)
-  role                  UserRole                   @default(TOURIST)
-  isActive              Boolean                    @default(true) @map("is_active")
-  createdAt             DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt             DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
-  touristProfile        TouristProfile?
-  guideProfile          GuideProfile?
-  entranceReviews       AttractionEntrance[]       @relation("EntranceReviewer")
-  verifiedEntrances     AttractionEntrance[]       @relation("EntranceVerifier")
-  archivedEntrances     AttractionEntrance[]       @relation("EntranceArchiver")
-  entranceSourceReviews AttractionEntranceSource[] @relation("EntranceSourceReviewer")
+  id                      String                      @id @default(uuid()) @db.Uuid
+  email                   String                      @unique @db.VarChar(320)
+  passwordHash            String                      @map("password_hash") @db.VarChar(255)
+  role                    UserRole                    @default(TOURIST)
+  isActive                Boolean                     @default(true) @map("is_active")
+  createdAt               DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  touristProfile          TouristProfile?
+  guideProfile            GuideProfile?
+  entranceReviews         AttractionEntrance[]        @relation("EntranceReviewer")
+  verifiedEntrances       AttractionEntrance[]        @relation("EntranceVerifier")
+  archivedEntrances       AttractionEntrance[]        @relation("EntranceArchiver")
+  entranceSourceReviews   AttractionEntranceSource[]  @relation("EntranceSourceReviewer")
+  verifiedGuideProfiles   GuideProfile[]              @relation("GuideProfileVerifier")
+  guideVerificationEvents GuideVerificationHistory[]  @relation("GuideVerificationActor")
+  reviewedGuidePhotos     GuideProfilePhotoAsset[]    @relation("GuideProfilePhotoReviewer")
+  reviewedGuideDocuments  GuideVerificationDocument[] @relation("GuideDocumentReviewer")
+  authSessions            AuthSession[]
 
   @@index([role, isActive])
   @@map("users")
+}
+
+model AuthSession {
+  id                String             @id @default(uuid()) @db.Uuid
+  userId            String             @map("user_id") @db.Uuid
+  roleAtCreation    UserRole           @map("role_at_creation")
+  createdAt         DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  lastUsedAt        DateTime           @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  absoluteExpiresAt DateTime           @map("absolute_expires_at") @db.Timestamptz(6)
+  revokedAt         DateTime?          @map("revoked_at") @db.Timestamptz(6)
+  user              User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens     AuthRefreshToken[]
+
+  @@index([userId, revokedAt])
+  @@index([absoluteExpiresAt, revokedAt])
+  @@map("auth_sessions")
+}
+
+model AuthRefreshToken {
+  id         String      @id @default(uuid()) @db.Uuid
+  sessionId  String      @map("session_id") @db.Uuid
+  tokenHash  String      @unique @map("token_hash") @db.Char(64)
+  createdAt  DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  expiresAt  DateTime    @map("expires_at") @db.Timestamptz(6)
+  consumedAt DateTime?   @map("consumed_at") @db.Timestamptz(6)
+  session    AuthSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, consumedAt])
+  @@index([expiresAt])
+  // A partial unique index in the SQL migration enforces one current token per session.
+  @@map("auth_refresh_tokens")
 }
 
 model TouristProfile {
@@ -71,15 +155,108 @@ model TouristProfile {
 }
 
 model GuideProfile {
-  userId      String   @id @map("user_id") @db.Uuid
-  displayName String   @map("display_name") @db.VarChar(80)
-  bio         String?  @db.VarChar(1000)
-  phone       String?  @db.VarChar(32)
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
-  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId                  String                      @id @map("user_id") @db.Uuid
+  displayName             String                      @map("display_name") @db.VarChar(80)
+  bio                     String?                     @db.VarChar(1000)
+  phone                   String?                     @db.VarChar(32)
+  languages               String[]                    @default([])
+  guidingSpecializations  String[]                    @default([]) @map("guiding_specializations")
+  serviceAreas            String[]                    @default([]) @map("service_areas")
+  experienceSummary       String?                     @map("experience_summary") @db.VarChar(1000)
+  verificationStatus      GuideVerificationStatus     @default(DRAFT) @map("verification_status")
+  verificationSubmittedAt DateTime?                   @map("verification_submitted_at") @db.Timestamptz(6)
+  verifiedAt              DateTime?                   @map("verified_at") @db.Timestamptz(6)
+  verifiedByUserId        String?                     @map("verified_by_user_id") @db.Uuid
+  publicPhotoAssetId      String?                     @map("public_photo_asset_id") @db.Uuid
+  createdAt               DateTime                    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime                    @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user                    User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verifiedBy              User?                       @relation("GuideProfileVerifier", fields: [verifiedByUserId], references: [id], onDelete: Restrict)
+  verificationHistory     GuideVerificationHistory[]
+  photoAssets             GuideProfilePhotoAsset[]    @relation("GuideProfilePhotoOwner")
+  publicPhotoAsset        GuideProfilePhotoAsset?     @relation("GuidePublicProfilePhoto", fields: [userId, publicPhotoAssetId], references: [guideUserId, id], onDelete: Restrict, onUpdate: Cascade)
+  verificationDocuments   GuideVerificationDocument[]
 
+  @@unique([userId, publicPhotoAssetId])
+  @@index([verificationStatus, updatedAt])
   @@map("guide_profiles")
+}
+
+model GuideVerificationHistory {
+  id                String                     @id @default(uuid()) @db.Uuid
+  guideUserId       String                     @map("guide_user_id") @db.Uuid
+  actorUserId       String                     @map("actor_user_id") @db.Uuid
+  eventType         GuideVerificationEventType @map("event_type")
+  fromStatus        GuideVerificationStatus    @map("from_status")
+  toStatus          GuideVerificationStatus    @map("to_status")
+  privateNote       String?                    @map("private_note") @db.VarChar(1000)
+  applicantFeedback String?                    @map("applicant_feedback") @db.VarChar(1000)
+  createdAt         DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  guideProfile      GuideProfile               @relation(fields: [guideUserId], references: [userId], onDelete: Restrict)
+  actor             User                       @relation("GuideVerificationActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([guideUserId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("guide_verification_history")
+}
+
+model GuideProfilePhotoAsset {
+  id                    String                        @id @default(uuid()) @db.Uuid
+  guideUserId           String                        @map("guide_user_id") @db.Uuid
+  storageKey            String?                       @unique @map("storage_key") @db.Char(64)
+  mimeType              String                        @map("mime_type") @db.VarChar(32)
+  byteSize              Int                           @map("byte_size")
+  sha256                String?                       @db.Char(64)
+  width                 Int?
+  height                Int?
+  reviewStatus          GuideProfilePhotoReviewStatus @default(PENDING) @map("review_status")
+  uploadedAt            DateTime                      @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  reviewedAt            DateTime?                     @map("reviewed_at") @db.Timestamptz(6)
+  reviewedByUserId      String?                       @map("reviewed_by_user_id") @db.Uuid
+  applicantFeedback     String?                       @map("applicant_feedback") @db.VarChar(1000)
+  privateReviewNote     String?                       @map("private_review_note") @db.VarChar(1000)
+  purgedAt              DateTime?                     @map("purged_at") @db.Timestamptz(6)
+  createdAt             DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  guideProfile          GuideProfile                  @relation("GuideProfilePhotoOwner", fields: [guideUserId], references: [userId], onDelete: Restrict, onUpdate: Cascade)
+  publicForGuideProfile GuideProfile?                 @relation("GuidePublicProfilePhoto")
+  reviewedBy            User?                         @relation("GuideProfilePhotoReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@unique([guideUserId, id])
+  @@index([reviewStatus, uploadedAt])
+  @@index([guideUserId, reviewStatus, uploadedAt])
+  @@index([reviewedByUserId, reviewedAt])
+  @@map("guide_profile_photo_assets")
+}
+
+model GuideVerificationDocument {
+  id                   String                                @id @default(uuid()) @db.Uuid
+  guideUserId          String                                @map("guide_user_id") @db.Uuid
+  documentType         GuideVerificationDocumentType         @map("document_type")
+  storageKey           String?                               @unique @map("storage_key") @db.Char(64)
+  mimeType             String                                @map("mime_type") @db.VarChar(32)
+  byteSize             Int                                   @map("byte_size")
+  sha256               String?                               @db.Char(64)
+  reviewStatus         GuideVerificationDocumentReviewStatus @default(PENDING) @map("review_status")
+  uploadedAt           DateTime                              @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  reviewedAt           DateTime?                             @map("reviewed_at") @db.Timestamptz(6)
+  reviewedByUserId     String?                               @map("reviewed_by_user_id") @db.Uuid
+  applicantFeedback    String?                               @map("applicant_feedback") @db.VarChar(1000)
+  privateReviewNote    String?                               @map("private_review_note") @db.VarChar(1000)
+  retentionDeleteAfter DateTime?                             @map("retention_delete_after") @db.Timestamptz(6)
+  retentionHoldReason  GuideDocumentRetentionHoldReason?     @map("retention_hold_reason")
+  retentionHoldSetAt   DateTime?                             @map("retention_hold_set_at") @db.Timestamptz(6)
+  purgedAt             DateTime?                             @map("purged_at") @db.Timestamptz(6)
+  createdAt            DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  guideProfile         GuideProfile                          @relation(fields: [guideUserId], references: [userId], onDelete: Restrict, onUpdate: Cascade)
+  reviewedBy           User?                                 @relation("GuideDocumentReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict, onUpdate: Cascade)
+
+  @@index([guideUserId, documentType, reviewStatus, uploadedAt])
+  @@index([reviewStatus, uploadedAt])
+  @@index([reviewedByUserId, reviewedAt])
+  @@index([retentionDeleteAfter, retentionHoldReason])
+  @@map("guide_verification_documents")
 }
 
 model Category {
@@ -98,23 +275,23 @@ model Category {
 }
 
 model Attraction {
-  id                       String               @id @default(uuid()) @db.Uuid
-  slug                     String               @unique @db.VarChar(160)
-  name                     String               @db.VarChar(160)
-  description              String               @db.Text
-  locationName             String?              @map("location_name") @db.VarChar(160)
-  address                  String?              @db.VarChar(300)
-  visitorAccessInformation String?              @map("visitor_access_information") @db.VarChar(1000)
-  categoryId               String               @map("category_id") @db.Uuid
-  imageReferences          String[]             @default([]) @map("image_references")
-  operatingHours           Json?                @map("operating_hours") @db.JsonB
-  entryFee                 Decimal?             @map("entry_fee") @db.Decimal(12, 2)
-  currency                 String               @default("KES") @db.Char(3)
-  status                   ContentStatus        @default(DRAFT)
-  publishedAt              DateTime?            @map("published_at") @db.Timestamptz(6)
-  createdAt                DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                DateTime             @updatedAt @map("updated_at") @db.Timestamptz(6)
-  category                 Category             @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  id                       String                     @id @default(uuid()) @db.Uuid
+  slug                     String                     @unique @db.VarChar(160)
+  name                     String                     @db.VarChar(160)
+  description              String                     @db.Text
+  locationName             String?                    @map("location_name") @db.VarChar(160)
+  address                  String?                    @db.VarChar(300)
+  visitorAccessInformation String?                    @map("visitor_access_information") @db.VarChar(1000)
+  categoryId               String                     @map("category_id") @db.Uuid
+  imageReferences          String[]                   @default([]) @map("image_references")
+  operatingHours           Json?                      @map("operating_hours") @db.JsonB
+  entryFee                 Decimal?                   @map("entry_fee") @db.Decimal(12, 2)
+  currency                 String                     @default("KES") @db.Char(3)
+  status                   ContentStatus              @default(DRAFT)
+  publishedAt              DateTime?                  @map("published_at") @db.Timestamptz(6)
+  createdAt                DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                   @updatedAt @map("updated_at") @db.Timestamptz(6)
+  category                 Category                   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   activities               Activity[]
   sources                  AttractionSource[]
   entrances                AttractionEntrance[]
@@ -235,20 +412,20 @@ model AttractionEntranceSource {
 }
 
 model AttractionGeneralLocation {
-  id              String                           @id @default(uuid()) @db.Uuid
-  attractionId    String                           @unique @map("attraction_id") @db.Uuid
-  locationType    GeneralAttractionLocationType    @default(GENERAL_ATTRACTION_POINT) @map("location_type")
-  latitude        Decimal                          @db.Decimal(9, 6)
-  longitude       Decimal                          @db.Decimal(9, 6)
-  accuracyMeters  Int?                             @map("accuracy_meters")
-  sourceUrl       String                           @map("source_url") @db.VarChar(2048)
-  publisher       String                           @db.VarChar(160)
-  sourceCheckedAt DateTime                         @map("source_checked_at") @db.Date
-  supportedFacts  String[]                         @map("supported_facts")
-  isActive        Boolean                          @default(true) @map("is_active")
-  createdAt       DateTime                         @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime                         @updatedAt @map("updated_at") @db.Timestamptz(6)
-  attraction      Attraction                       @relation(fields: [attractionId], references: [id], onDelete: Restrict)
+  id              String                        @id @default(uuid()) @db.Uuid
+  attractionId    String                        @unique @map("attraction_id") @db.Uuid
+  locationType    GeneralAttractionLocationType @default(GENERAL_ATTRACTION_POINT) @map("location_type")
+  latitude        Decimal                       @db.Decimal(9, 6)
+  longitude       Decimal                       @db.Decimal(9, 6)
+  accuracyMeters  Int?                          @map("accuracy_meters")
+  sourceUrl       String                        @map("source_url") @db.VarChar(2048)
+  publisher       String                        @db.VarChar(160)
+  sourceCheckedAt DateTime                      @map("source_checked_at") @db.Date
+  supportedFacts  String[]                      @map("supported_facts")
+  isActive        Boolean                       @default(true) @map("is_active")
+  createdAt       DateTime                      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime                      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  attraction      Attraction                    @relation(fields: [attractionId], references: [id], onDelete: Restrict)
 
   @@index([isActive, latitude, longitude])
   @@map("attraction_general_locations")

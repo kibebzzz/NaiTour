@@ -18,30 +18,44 @@ management under `/api/v1`.
 
 ## Implemented endpoints
 
-| Method | Path                            | Purpose                                                |
-| ------ | ------------------------------- | ------------------------------------------------------ |
-| GET    | `/health`                       | Liveness check for the API process                     |
-| GET    | `/health/ready`                 | Readiness check including a PostgreSQL query           |
-| POST   | `/api/v1/auth/register`         | Create a tourist or guide account                      |
-| POST   | `/api/v1/auth/login`            | Verify credentials and issue an access JWT             |
-| GET    | `/api/v1/auth/me`               | Return the authenticated user's account                |
-| GET    | `/api/v1/profile`               | Read the caller's own profile                          |
-| PATCH  | `/api/v1/profile`               | Update the caller's own profile                        |
-| GET    | `/api/v1/admin/status`          | Verify administrator authorization                     |
-| GET    | `/api/v1/categories`            | Browse active categories                               |
-| GET    | `/api/v1/attractions`           | Browse published attractions                           |
-| GET    | `/api/v1/attractions/:slug`     | Read one published attraction                          |
-| GET    | `/api/v1/activities`            | Browse published activities                            |
-| GET    | `/api/v1/activities/:slug`      | Read one published activity                            |
-| GET    | `/api/v1/admin/categories`      | List categories, including inactive categories (ADMIN) |
-| POST   | `/api/v1/admin/categories`      | Create a category (ADMIN)                              |
-| PATCH  | `/api/v1/admin/categories/:id`  | Update or deactivate a category (ADMIN)                |
-| GET    | `/api/v1/admin/attractions`     | List attractions across publication states (ADMIN)     |
-| POST   | `/api/v1/admin/attractions`     | Create an attraction (ADMIN)                           |
-| PATCH  | `/api/v1/admin/attractions/:id` | Update or change publication state (ADMIN)             |
-| GET    | `/api/v1/admin/activities`      | List activities across publication states (ADMIN)      |
-| POST   | `/api/v1/admin/activities`      | Create an activity (ADMIN)                             |
-| PATCH  | `/api/v1/admin/activities/:id`  | Update or change publication state (ADMIN)             |
+| Method | Path                                                             | Purpose                                                 |
+| ------ | ---------------------------------------------------------------- | ------------------------------------------------------- |
+| GET    | `/health`                                                        | Liveness check for the API process                      |
+| GET    | `/health/ready`                                                  | Readiness check including a PostgreSQL query            |
+| POST   | `/api/v1/auth/register`                                          | Create a tourist or guide account and renewable session |
+| POST   | `/api/v1/auth/login`                                             | Verify credentials and issue an access JWT/session      |
+| POST   | `/api/v1/auth/refresh`                                           | Rotate the current session refresh credential           |
+| POST   | `/api/v1/auth/logout`                                            | Revoke the current renewable session                    |
+| GET    | `/api/v1/auth/me`                                                | Return the authenticated user's account                 |
+| GET    | `/api/v1/profile`                                                | Read the caller's own profile                           |
+| PATCH  | `/api/v1/profile`                                                | Update the caller's own profile                         |
+| GET    | `/api/v1/guide/application`                                      | Read the caller's own private guide application (GUIDE) |
+| PATCH  | `/api/v1/guide/application`                                      | Update editable guide application fields (GUIDE)        |
+| POST   | `/api/v1/guide/application/submit`                               | Submit a complete application for review (GUIDE)        |
+| GET    | `/api/v1/guide/profile-photo`                                    | List the caller's profile-photo review state (GUIDE)    |
+| POST   | `/api/v1/guide/profile-photo`                                    | Upload or replace a pending profile photograph (GUIDE)  |
+| GET    | `/api/v1/guide/verification-documents`                           | List the caller's private document metadata (GUIDE)     |
+| POST   | `/api/v1/guide/verification-documents`                           | Upload a private verification document (GUIDE)          |
+| PUT    | `/api/v1/guide/verification-documents/:documentId`               | Replace an owned verification document (GUIDE)          |
+| DELETE | `/api/v1/guide/verification-documents/:documentId`               | Delete an owned verification document (GUIDE)           |
+| GET    | `/api/v1/guide/verification-documents/:documentId/content`       | Download an owned private document (GUIDE)              |
+| GET    | `/api/v1/admin/guide-verification-documents/:documentId/content` | Download a current private document (ADMIN)             |
+| GET    | `/api/v1/guides/:guideUserId/profile-photo`                      | Read the selected approved photo of a verified guide    |
+| GET    | `/api/v1/admin/status`                                           | Verify administrator authorization                      |
+| GET    | `/api/v1/categories`                                             | Browse active categories                                |
+| GET    | `/api/v1/attractions`                                            | Browse published attractions                            |
+| GET    | `/api/v1/attractions/:slug`                                      | Read one published attraction                           |
+| GET    | `/api/v1/activities`                                             | Browse published activities                             |
+| GET    | `/api/v1/activities/:slug`                                       | Read one published activity                             |
+| GET    | `/api/v1/admin/categories`                                       | List categories, including inactive categories (ADMIN)  |
+| POST   | `/api/v1/admin/categories`                                       | Create a category (ADMIN)                               |
+| PATCH  | `/api/v1/admin/categories/:id`                                   | Update or deactivate a category (ADMIN)                 |
+| GET    | `/api/v1/admin/attractions`                                      | List attractions across publication states (ADMIN)      |
+| POST   | `/api/v1/admin/attractions`                                      | Create an attraction (ADMIN)                            |
+| PATCH  | `/api/v1/admin/attractions/:id`                                  | Update or change publication state (ADMIN)              |
+| GET    | `/api/v1/admin/activities`                                       | List activities across publication states (ADMIN)       |
+| POST   | `/api/v1/admin/activities`                                       | Create an activity (ADMIN)                              |
+| PATCH  | `/api/v1/admin/activities/:id`                                   | Update or change publication state (ADMIN)              |
 
 ### Phase 4A entrance endpoints
 
@@ -94,12 +108,128 @@ interactive `npm run admin:create` command; administrator credentials cannot be 
 public registration.
 
 Protected requests use `Authorization: Bearer <access-token>`. Access tokens expire after 15
-minutes. The API returns safe user/profile fields and never returns password hashes. The frontend
-keeps the token in memory and does not persist it in browser storage.
+minutes and remain in frontend memory; they are not written to localStorage or sessionStorage.
+Login and registration also set a random opaque refresh credential in the host-only
+`naitour_refresh` HttpOnly cookie. The cookie uses `SameSite=Lax`, `Path=/api/v1/auth`, and Secure
+in production. The server stores only its SHA-256 hash. The refresh endpoint rotates it, enforces a
+30-day absolute and 7-day idle session lifetime, and detects delayed reuse. Logout revokes only the
+current session and clears its cookie; the session ID in access JWTs is checked against PostgreSQL,
+so revocation invalidates outstanding access tokens. The API returns safe user/profile fields and
+never returns password hashes or refresh credentials.
+
+All cookie-authenticated authentication operations (`register`, `login`, `refresh`, `logout`)
+require an exact `Origin` matching `WEB_ORIGIN`, JSON content type, and the
+`X-NaiTour-Request: 1` header. Credentialed CORS is restricted to the single configured origin; do
+not use wildcard origins. Production must use HTTPS and set `WEB_ORIGIN` to the exact web origin.
+Cross-tab refreshes use the Web Locks API where available and in-tab single-flight. A short server
+grace returns a retryable `409 REFRESH_IN_PROGRESS` for overlapping use of a just-consumed token
+without issuing credentials; reuse after the grace revokes the session. Browsers without Web Locks
+use best-effort coordination metadata in localStorage (never credentials), with the server grace as
+a fallback.
 
 Profile reads and updates are scoped to the authenticated account. The administrator status route
 requires an authenticated `ADMIN` account. All endpoints return generic authentication failures
 for invalid or inactive accounts, and API errors do not expose stack traces or secret values.
+
+## Guide application foundation
+
+New public registrations may create a `GUIDE` account, but every guide starts in `DRAFT` and is
+unverified. The guide application endpoints require an active GUIDE account and derive the profile
+owner from the authenticated token; they accept no guide/user ID in the request path or body.
+Application updates accept only display name, biography, languages, guiding specializations,
+service areas, and a relevant-experience summary. Contact phone remains private and continues to be
+managed through the authenticated `/api/v1/profile` endpoint. Application responses are private to
+the guide and include status and a sanitized history; reviewer identity and internal review notes
+are excluded. Public guide serialization is separate and returns no contact details; it returns no
+profile at all unless the guide is `VERIFIED`.
+
+Submitting requires a display name, biography of at least 30 characters, at least one language,
+specialization and service area, and an experience summary of at least 20 characters. Submission
+records an append-only history event and changes `DRAFT` or `REJECTED` to `PENDING`. A PENDING
+application cannot be edited through either guide-application or existing profile endpoints. A
+guide may save changes while DRAFT or REJECTED. If a VERIFIED guide changes public profile fields,
+verification is cleared to DRAFT and a history event is recorded so the changed profile must be
+reviewed again. A phone-only update does not invalidate public-profile verification. SUSPENDED
+applications cannot edit public fields. The media-upload milestone adds private file storage and
+owner-scoped management. Profile-photo uploads accept one JPEG, PNG, or WebP file up to 5 MiB and
+are decoded and re-encoded to WebP; pending replacements do not change the previously selected
+approved photo. Verification-document uploads accept one PDF, JPEG, or PNG up to 10 MiB, with an
+`IDENTITY`, `PROFESSIONAL_LICENSE`, or `QUALIFICATION` `documentType` multipart field on creation.
+Image documents are decoded and re-encoded to PNG; PDF bytes are signature-checked and served only
+as attachments. A guide may have at most five active documents. Uploads use a `file` multipart field
+and do not store the client filename. Replacements create a fresh pending record and move the
+replaced bytes through the existing purge-state workflow.
+
+Private document listings expose only the guide's own bounded metadata. Raw storage keys, hashes,
+filesystem paths, filenames, reviewer notes, and document bytes are excluded from JSON responses.
+Document downloads require an active GUIDE owner session or an ADMIN session, use a generated
+attachment filename, and return `Cache-Control: no-store`, `nosniff`, and a sandbox policy. No
+document-serving route is public. `/api/v1/guides/:guideUserId/profile-photo` is the sole public
+media route: it serves only the photo explicitly selected by an administrator for an active,
+VERIFIED guide when the asset is APPROVED and its bytes have not been purged. A pending photo is
+never served. This route does not provide public guide discovery.
+
+Evidence uploads, replacements, and deletions are blocked while an application is PENDING or
+SUSPENDED. A material evidence change by a VERIFIED guide atomically returns the application to
+DRAFT and appends a verification-history event. An identity document is required before a future
+verification decision, not for registration or saving a draft. Administrator application/evidence
+approval and rejection, suspension, and administrator-controlled re-review are implemented as
+APIs; a full reviewer dashboard and public guide discovery remain future work.
+
+## Administrator guide verification
+
+The following API-only review endpoints require a current ADMIN session. Queue queries are bounded
+(`pageSize` maximum 50); detail responses bound evidence history, documents, and photos and never
+return storage keys, hashes, raw paths, or file bytes. Private media content is available only on
+the ADMIN-only no-store routes.
+
+| Method | Path                                                                          | Purpose                                                            |
+| ------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| GET    | `/api/v1/admin/guide-applications`                                            | Search/filter the application queue                                |
+| GET    | `/api/v1/admin/guide-applications/:guideUserId`                               | View private review details                                        |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/approve`                       | Approve a complete pending application; `{ "privateNote": "..." }` |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/reject`                        | Reject with private note and applicant feedback                    |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/suspend`                       | Suspend a verified guide with private note and applicant feedback  |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/re-review`                     | Reopen a suspended guide as pending under ADMIN control            |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/documents/:documentId/approve` | Approve pending evidence                                           |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/documents/:documentId/reject`  | Reject pending evidence with applicant feedback                    |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/photos/:photoId/approve`       | Approve pending photo and select it for the public profile         |
+| POST   | `/api/v1/admin/guide-applications/:guideUserId/photos/:photoId/reject`        | Reject replacement and retain the prior approved photo             |
+| GET    | `/api/v1/admin/guide-verification-documents/:documentId/content`              | ADMIN-only private document stream                                 |
+| GET    | `/api/v1/admin/guide-profile-photos/:photoId/content`                         | ADMIN-only private photo stream                                    |
+
+Public guide discovery is unauthenticated:
+
+| Method | Path                          | Purpose                                           |
+| ------ | ----------------------------- | ------------------------------------------------- |
+| GET    | `/api/v1/guides`              | Paginated search and filtering of verified guides |
+| GET    | `/api/v1/guides/:guideUserId` | Read one eligible public guide profile            |
+
+The guide list accepts `page` (default `1`), `pageSize` (default `12`, maximum `50`), `q`,
+`language`, `specialization`, and `serviceArea`. Text search is case-insensitive across public
+profile text and list fields; the three dedicated filters match list values case-insensitively.
+Responses contain only the public display name, biography, languages, specializations, service
+areas, experience summary, verified badge flag, public guide ID, and a URL for the selected approved
+profile photograph when one is available. Profile endpoints are not cached so suspension, account
+deactivation, or verification invalidation is reflected on the next request. The existing photo
+endpoint rechecks current account role, activity, verification, selected-photo approval, and storage
+availability on every request and sends `Cache-Control: no-store`.
+
+Only accounts that are active, have the GUIDE role, and are currently VERIFIED appear in the list or
+detail response. Other profile states return the same generic `404 GUIDE_NOT_FOUND` response. Public
+guide responses never include contact details, verification evidence, review notes, application
+history, storage identifiers, or filesystem paths. The verified badge means NaiTour reviewed the
+submitted identity evidence and any claimed credentials; it is not a guarantee of safety, conduct,
+or suitability.
+
+Application/evidence transitions are conditional and transactional. Reviewer identity comes from
+the authenticated session; the server records the reviewer, timestamp, private note, and
+applicant-safe feedback. Application approval requires a complete pending guide application and an
+approved, unpurged identity document. Credential claims require approved supporting
+license/qualification evidence. Private notes and file metadata are not exposed to guides;
+applicant feedback is returned only through that guide's private application/media endpoints. The
+API does not automatically delete documents; a final application review records a 90-day retention
+target and preserves legal/other holds.
 
 Tourism browse and detail endpoints are public and return published records only. Lists accept
 `page` (default `1`, maximum `1000`), `pageSize` (default `12`, maximum `50`), `q`, `category` (category slug), and

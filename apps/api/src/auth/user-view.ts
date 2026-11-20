@@ -1,8 +1,13 @@
 import type { Prisma } from "../generated/prisma/client.ts";
 
-export type UserWithProfiles = Prisma.UserGetPayload<{
+type FullUserWithProfiles = Prisma.UserGetPayload<{
   include: { touristProfile: true; guideProfile: true };
 }>;
+
+export type UserWithProfiles = Pick<
+  FullUserWithProfiles,
+  "id" | "email" | "role" | "createdAt" | "touristProfile" | "guideProfile"
+>;
 
 export function toUserView(user: UserWithProfiles) {
   const profile =

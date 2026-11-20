@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { env } from "../../src/config/env.ts";
-import { createAccessToken } from "../../src/auth/token.ts";
+import { createTestAccessToken } from "./auth-test-utils.ts";
 import { hashPassword } from "../../src/auth/password.ts";
 import { prisma } from "../../src/db/prisma.ts";
 import { app } from "../../src/app.ts";
@@ -42,7 +42,7 @@ async function createAdminToken() {
     },
   });
   userIds.push(user.id);
-  return createAccessToken({ id: user.id, role: user.role });
+  return createTestAccessToken(user.id, user.role);
 }
 
 beforeAll(async () => {
@@ -273,7 +273,7 @@ describe("tourism discovery integration", () => {
       },
     });
     userIds.push(tourist.id);
-    const touristToken = await createAccessToken({ id: tourist.id, role: tourist.role });
+    const touristToken = await createTestAccessToken(tourist.id, tourist.role);
 
     const denied = await request(app)
       .post("/api/v1/admin/categories")

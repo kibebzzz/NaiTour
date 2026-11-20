@@ -9,6 +9,11 @@ import { adminTourismRouter } from "./routes/admin-tourism.ts";
 import { adminEntranceRouter } from "./routes/admin-entrances.ts";
 import { adminGeneralLocationRouter } from "./routes/admin-general-locations.ts";
 import { tourismRouter } from "./routes/tourism.ts";
+import { guideRouter } from "./routes/guide.ts";
+import { guidePrivateMediaRouter, publicGuidePhotoRouter } from "./routes/guide-private-media.ts";
+import { adminGuideMediaRouter } from "./routes/admin-guide-media.ts";
+import { adminGuideReviewRouter } from "./routes/admin-guide-review.ts";
+import { publicGuideRouter } from "./routes/public-guides.ts";
 import { prisma } from "./db/prisma.ts";
 import { errorHandler } from "./middleware/error-handler.ts";
 
@@ -16,7 +21,7 @@ export const app = express();
 
 app.disable("x-powered-by");
 app.use(helmet());
-app.use(cors({ origin: env.WEB_ORIGIN }));
+app.use(cors({ origin: env.WEB_ORIGIN, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/health", (_request, response) => {
@@ -34,7 +39,13 @@ app.get("/health/ready", async (_request, response) => {
 
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/profile", profileRouter);
+app.use("/api/v1/guides", publicGuidePhotoRouter);
+app.use("/api/v1/guides", publicGuideRouter);
+app.use("/api/v1/guide", guideRouter);
+app.use("/api/v1/guide", guidePrivateMediaRouter);
 app.use("/api/v1/admin", adminRouter);
+app.use("/api/v1/admin", adminGuideMediaRouter);
+app.use("/api/v1/admin", adminGuideReviewRouter);
 app.use("/api/v1/admin", adminTourismRouter);
 app.use("/api/v1/admin", adminEntranceRouter);
 app.use("/api/v1/admin", adminGeneralLocationRouter);

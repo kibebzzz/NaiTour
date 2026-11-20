@@ -5,6 +5,7 @@ import request from "supertest";
 import { env } from "../../src/config/env.ts";
 import { hashPassword, verifyPassword } from "../../src/auth/password.ts";
 import { createAccessToken } from "../../src/auth/token.ts";
+import { authRequestHeaders, createTestAccessToken } from "./auth-test-utils.ts";
 import { prisma } from "../../src/db/prisma.ts";
 import { app } from "../../src/app.ts";
 
@@ -26,6 +27,7 @@ async function register(role: "TOURIST" | "GUIDE" = "TOURIST", bio?: string) {
   const email = uniqueEmail();
   return request(app)
     .post("/api/v1/auth/register")
+    .set(authRequestHeaders)
     .send({
       email,
       password,
@@ -39,7 +41,7 @@ async function signedToken(
   subject: string,
   claims: { issuer?: string; audience?: string; expiresAt?: number } = {},
 ): Promise<string> {
-  return new SignJWT({ role: "TOURIST" })
+  return new SignJWT({ role: "TOURIST", sid: randomUUID() })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setSubject(subject)
     .setIssuer(claims.issuer ?? env.JWT_ISSUER)
@@ -84,6 +86,7 @@ describe("database-backed authentication and profile integration", () => {
 
     const login = await request(app)
       .post("/api/v1/auth/login")
+      .set(authRequestHeaders)
       .send({ email: ` ${email.toUpperCase()} `, password });
     expect(login.status).toBe(200);
 
@@ -108,6 +111,7 @@ describe("database-backed authentication and profile integration", () => {
 
     const login = await request(app)
       .post("/api/v1/auth/login")
+      .set(authRequestHeaders)
       .send({ email: registration.body.user.email, password });
     expect(login.status).toBe(200);
 
@@ -154,7 +158,11 @@ describe("database-backed authentication and profile integration", () => {
     const malformed = await request(app)
       .get("/api/v1/profile")
       .set("Authorization", "Bearer not-a-jwt");
-    const validToken = await createAccessToken({ id: randomUUID(), role: "TOURIST" });
+    const validToken = await createAccessToken({
+      id: randomUUID(),
+      role: "TOURIST",
+      sessionId: randomUUID(),
+    });
     const parts = validToken.split(".");
     parts[2] = `${parts[2][0] === "A" ? "B" : "A"}${parts[2].slice(1)}`;
     const tampered = await request(app)
@@ -198,7 +206,7 @@ describe("database-backed authentication and profile integration", () => {
         role: "ADMIN",
       },
     });
-    const adminToken = await createAccessToken({ id: admin.id, role: admin.role });
+    const adminToken = await createTestAccessToken(admin.id, admin.role);
     const adminStatus = await request(app)
       .get("/api/v1/admin/status")
       .set("Authorization", `Bearer ${adminToken}`);
@@ -216,6 +224,7 @@ describe("database-backed authentication and profile integration", () => {
     const email = uniqueEmail();
     const response = await request(app)
       .post("/api/v1/auth/login")
+      .set(authRequestHeaders)
       .send({ email, password: "incorrect-integration-password" });
 
     expect(response.status).toBe(401);

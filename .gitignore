@@ -22,6 +22,8 @@ npm-debug.log*
 *.sqlite
 *.db
 *.tmp
+**/.naitour-private/
+**/private-storage/
 
 # Security credentials
 *.pem

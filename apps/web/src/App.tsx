@@ -1,19 +1,24 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowsePage, DetailPage, DiscoveryHome, SearchPage } from "./views/Discovery.tsx";
+import GuideApplicationPage from "./views/GuideApplication.tsx";
+import GuideDiscoveryPage from "./views/Guides.tsx";
+import {
+  authenticate,
+  getCrossTabSessionStatus,
+  getAuthSession,
+  initializeCrossTabAuthSync,
+  logoutAuthSession,
+  retryCrossTabSessionSync,
+  restoreAuthSession,
+  subscribeToAuthSession,
+  subscribeToCrossTabSessionStatus,
+  type AuthSession,
+  type CrossTabSessionStatus,
+} from "./api/session.ts";
 
 const MapDiscovery = lazy(() => import("./views/MapDiscovery.tsx"));
 
 type Role = "TOURIST" | "GUIDE";
-type Session = {
-  accessToken: string;
-  user: {
-    id: string;
-    email: string;
-    role: Role | "ADMIN";
-    profile: { displayName: string; bio?: string | null } | null;
-  };
-};
-type ApiError = { error?: { message?: string } };
 
 function SiteHeader({
   onNavigate,
@@ -21,7 +26,7 @@ function SiteHeader({
   onSignOut,
 }: {
   onNavigate: (path: string) => void;
-  session: Session | null;
+  session: AuthSession | null;
   onSignOut: () => void;
 }) {
   return (
@@ -65,6 +70,22 @@ function SiteHeader({
           >
             Map
           </button>
+          <button
+            className="text-sm font-semibold text-stone-700 hover:text-teal-800"
+            onClick={() => onNavigate("/guides")}
+            type="button"
+          >
+            Guides
+          </button>
+          {session?.user.role === "GUIDE" && (
+            <button
+              className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+              onClick={() => onNavigate("/guide/application")}
+              type="button"
+            >
+              Guide profile
+            </button>
+          )}
         </nav>
         <div className="flex items-center gap-2">
           {session ? (
@@ -101,30 +122,46 @@ function SiteHeader({
         </div>
       </div>
       <nav
-        className="flex justify-center gap-7 border-t border-stone-100 px-4 py-2 md:hidden"
+        className="flex justify-start gap-6 overflow-x-auto border-t border-stone-100 px-5 py-2 md:hidden"
         aria-label="Explore NaiTour"
       >
         <button
-          className="text-sm font-semibold text-stone-700"
+          className="shrink-0 whitespace-nowrap text-sm font-semibold text-stone-700"
           onClick={() => onNavigate("/attractions")}
           type="button"
         >
           Attractions
         </button>
         <button
-          className="text-sm font-semibold text-stone-700"
+          className="shrink-0 whitespace-nowrap text-sm font-semibold text-stone-700"
           onClick={() => onNavigate("/activities")}
           type="button"
         >
           Activities
         </button>
         <button
-          className="text-sm font-semibold text-stone-700"
+          className="shrink-0 whitespace-nowrap text-sm font-semibold text-stone-700"
           onClick={() => onNavigate("/map")}
           type="button"
         >
           Map
         </button>
+        <button
+          className="shrink-0 whitespace-nowrap text-sm font-semibold text-stone-700"
+          onClick={() => onNavigate("/guides")}
+          type="button"
+        >
+          Guides
+        </button>
+        {session?.user.role === "GUIDE" && (
+          <button
+            className="text-sm font-semibold text-teal-800"
+            onClick={() => onNavigate("/guide/application")}
+            type="button"
+          >
+            Guide profile
+          </button>
+        )}
       </nav>
     </header>
   );
@@ -141,8 +178,13 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [bio, setBio] = useState("");
-  const [session, setSession] = useState<Session | null>(null);
+  const [session, setSession] = useState<AuthSession | null>(getAuthSession());
+  const [authStatus, setAuthStatus] = useState<"restoring" | "ready" | "error">("restoring");
+  const [crossTabStatus, setCrossTabStatus] = useState<CrossTabSessionStatus>(
+    getCrossTabSessionStatus(),
+  );
   const [error, setError] = useState("");
+  const [sessionNotice, setSessionNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -157,6 +199,30 @@ function App() {
     return () => {
       window.removeEventListener("popstate", onLocationChange);
       window.removeEventListener("naitour:navigate", onLocationChange);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const stopCrossTabSync = initializeCrossTabAuthSync();
+    const unsubscribe = subscribeToAuthSession((nextSession) => {
+      if (active) setSession(nextSession);
+    });
+    const unsubscribeCrossTabStatus = subscribeToCrossTabSessionStatus((status) => {
+      if (active) setCrossTabStatus(status);
+    });
+    restoreAuthSession()
+      .then(() => {
+        if (active) setAuthStatus("ready");
+      })
+      .catch(() => {
+        if (active) setAuthStatus("error");
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+      unsubscribeCrossTabStatus();
+      stopCrossTabSync();
     };
   }, []);
 
@@ -178,19 +244,13 @@ function App() {
     setIsSubmitting(true);
     try {
       const isRegistering = mode === "register";
-      const response = await fetch(`/api/v1/auth/${isRegistering ? "register" : "login"}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(
-          isRegistering
-            ? { displayName, email, password, role, ...(role === "GUIDE" && bio ? { bio } : {}) }
-            : { email, password },
-        ),
-      });
-      const payload = (await response.json()) as Session & ApiError;
-      if (!response.ok)
-        throw new Error(payload.error?.message ?? "We could not complete that request.");
-      setSession(payload);
+      await authenticate(
+        mode,
+        isRegistering
+          ? { displayName, email, password, role, ...(role === "GUIDE" && bio ? { bio } : {}) }
+          : { email, password },
+      );
+      setAuthStatus("ready");
       setPassword("");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to reach the NaiTour API.");
@@ -199,19 +259,65 @@ function App() {
     }
   }
 
-  function signOut() {
-    setSession(null);
+  async function signOut() {
     setPassword("");
     setError("");
+    setSessionNotice("");
     navigate("/");
+    try {
+      await logoutAuthSession();
+    } catch {
+      setSessionNotice(
+        "You are signed out on this page, but the server could not confirm session revocation.",
+      );
+    }
+  }
+
+  async function retrySessionRestore() {
+    setAuthStatus("restoring");
+    try {
+      await restoreAuthSession();
+      setAuthStatus("ready");
+    } catch {
+      setAuthStatus("error");
+    }
   }
 
   const authRoute = path === "/login" || path === "/register" || path === "/account";
   const detailMatch = path.match(/^\/(attractions|activities)\/([^/]+)$/);
+  const guideDetailMatch = path.match(/^\/guides\/([^/]+)$/);
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900" data-route={`${path}${search}`}>
       <SiteHeader onNavigate={navigate} session={session} onSignOut={signOut} />
+      {sessionNotice && (
+        <p className="bg-amber-50 px-5 py-3 text-center text-sm text-amber-900" role="alert">
+          {sessionNotice}
+        </p>
+      )}
+      {crossTabStatus === "syncing" && (
+        <p className="bg-teal-50 px-5 py-3 text-center text-sm text-teal-900" role="status">
+          Checking for an account change in another NaiTour tab…
+        </p>
+      )}
+      {crossTabStatus === "error" && (
+        <div
+          className="flex flex-wrap items-center justify-center gap-3 bg-amber-50 px-5 py-3 text-center text-sm text-amber-900"
+          role="alert"
+        >
+          <span>
+            We could not confirm the account change. Private actions are paused; your sign-in was
+            not treated as invalid.
+          </span>
+          <button
+            className="rounded-lg border border-amber-800 px-3 py-1.5 font-semibold hover:bg-amber-100"
+            onClick={retryCrossTabSessionSync}
+            type="button"
+          >
+            Retry session check
+          </button>
+        </div>
+      )}
       {authRoute ? (
         session ? (
           <main className="min-h-[calc(100vh-72px)] px-4 py-10 sm:px-6 sm:py-16">
@@ -252,6 +358,15 @@ function App() {
                   >
                     Continue exploring
                   </button>
+                  {session.user.role === "GUIDE" && (
+                    <button
+                      className="mt-3 w-fit rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900"
+                      onClick={() => navigate("/guide/application")}
+                      type="button"
+                    >
+                      Manage guide application
+                    </button>
+                  )}
                 </div>
               </section>
             </div>
@@ -404,8 +519,8 @@ function App() {
                   </button>
                 </form>
                 <p className="mt-6 text-center text-xs leading-5 text-stone-500">
-                  Your access token stays in memory and is cleared when you sign out or reload this
-                  page.
+                  Your access token stays in memory. A secure, HttpOnly session restores sign-in
+                  after a page refresh.
                 </p>
               </section>
             </div>
@@ -419,6 +534,10 @@ function App() {
             <BrowsePage kind="activities" onNavigate={navigate} />
           ) : path === "/search" ? (
             <SearchPage onNavigate={navigate} />
+          ) : path === "/guides" ? (
+            <GuideDiscoveryPage onNavigate={navigate} />
+          ) : guideDetailMatch ? (
+            <GuideDiscoveryPage guideId={guideDetailMatch[1]} onNavigate={navigate} />
           ) : path === "/map" ? (
             <Suspense
               fallback={
@@ -432,6 +551,58 @@ function App() {
             >
               <MapDiscovery onNavigate={navigate} />
             </Suspense>
+          ) : path === "/guide/application" ? (
+            authStatus === "restoring" || crossTabStatus === "syncing" ? (
+              <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8" role="status">
+                {crossTabStatus === "syncing"
+                  ? "Checking for an account change in another NaiTour tab…"
+                  : "Restoring your secure session…"}
+              </main>
+            ) : authStatus === "error" || crossTabStatus === "error" ? (
+              <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+                <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
+                  <h1 className="text-3xl font-bold">Session check unavailable</h1>
+                  <p className="mt-3 leading-7 text-stone-600">
+                    We could not confirm the current account. Private guide actions are paused; this
+                    does not mean your credentials were rejected.
+                  </p>
+                  <button
+                    className="mt-6 rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+                    onClick={() => {
+                      if (crossTabStatus === "error") retryCrossTabSessionSync();
+                      else void retrySessionRestore();
+                    }}
+                    type="button"
+                  >
+                    Retry session check
+                  </button>
+                </section>
+              </main>
+            ) : session?.user.role === "GUIDE" ? (
+              <GuideApplicationPage key={session.user.id} isAuthenticated onNavigate={navigate} />
+            ) : session ? (
+              <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+                <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
+                  <h1 className="text-3xl font-bold">Guide profile access</h1>
+                  <p className="mt-3 leading-7 text-stone-600">
+                    This private application area is available to GUIDE accounts only.
+                  </p>
+                  <button
+                    className="mt-6 rounded-xl border border-stone-300 px-5 py-3 font-semibold hover:bg-stone-50"
+                    onClick={() => navigate("/")}
+                    type="button"
+                  >
+                    Continue exploring
+                  </button>
+                </section>
+              </main>
+            ) : (
+              <GuideApplicationPage
+                key="signed-out"
+                isAuthenticated={false}
+                onNavigate={navigate}
+              />
+            )
           ) : detailMatch ? (
             <DetailPage
               kind={detailMatch[1] as "attractions" | "activities"}

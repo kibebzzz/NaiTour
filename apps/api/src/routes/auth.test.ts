@@ -10,6 +10,8 @@ const dbMocks = vi.hoisted(() => ({
   create: vi.fn(),
   touristProfileUpdate: vi.fn(),
   guideProfileUpdate: vi.fn(),
+  authSessionFindUnique: vi.fn(),
+  authSessionUpdateMany: vi.fn(),
 }));
 
 const passwordMocks = vi.hoisted(() => ({
@@ -26,6 +28,10 @@ vi.mock("../db/prisma.ts", () => ({
     },
     touristProfile: { update: dbMocks.touristProfileUpdate },
     guideProfile: { update: dbMocks.guideProfileUpdate },
+    authSession: {
+      findUnique: dbMocks.authSessionFindUnique,
+      updateMany: dbMocks.authSessionUpdateMany,
+    },
   },
 }));
 
@@ -53,7 +59,13 @@ type FixtureUser = {
 };
 
 const users = new Map<string, FixtureUser>();
+const sessions = new Map<string, { userId: string; roleAtCreation: FixtureRole }>();
 const password = "NaiTour-test-password-2026";
+const authHeaders = {
+  Origin: env.WEB_ORIGIN,
+  "X-NaiTour-Request": "1",
+  "Content-Type": "application/json",
+};
 
 function fixtureUser(
   role: FixtureRole = "TOURIST",
@@ -95,8 +107,11 @@ function findFixture(args: unknown): FixtureUser | null {
 async function signedToken(
   subject: string,
   claims: { issuer?: string; audience?: string; expiresAt?: number } = {},
+  role: FixtureRole = "TOURIST",
 ): Promise<string> {
-  return new SignJWT({ role: "TOURIST" })
+  const sessionId = randomUUID();
+  sessions.set(sessionId, { userId: subject, roleAtCreation: role });
+  return new SignJWT({ role, sid: sessionId })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setSubject(subject)
     .setIssuer(claims.issuer ?? env.JWT_ISSUER)
@@ -114,13 +129,29 @@ async function requestWithToken(token: string) {
 describe("authentication API with isolated persistence fixtures", () => {
   beforeEach(() => {
     users.clear();
+    sessions.clear();
     vi.clearAllMocks();
+    dbMocks.authSessionUpdateMany.mockResolvedValue({ count: 1 });
 
     dbMocks.findUnique.mockImplementation(async (args: unknown) => findFixture(args));
     dbMocks.findUniqueOrThrow.mockImplementation(async (args: unknown) => {
       const user = findFixture(args);
       if (!user) throw new Error("Fixture user not found");
       return user;
+    });
+    dbMocks.authSessionFindUnique.mockImplementation(async (args: unknown) => {
+      const sessionId = (args as { where: { id: string } }).where.id;
+      const session = sessions.get(sessionId);
+      const user = session ? users.get(session.userId) : null;
+      if (!session || !user) return null;
+      return {
+        userId: session.userId,
+        roleAtCreation: session.roleAtCreation,
+        lastUsedAt: new Date(),
+        absoluteExpiresAt: new Date(Date.now() + 60_000),
+        revokedAt: null,
+        user: { role: user.role, isActive: user.isActive },
+      };
     });
     dbMocks.create.mockImplementation(async (args: unknown) => {
       const data = (
@@ -274,8 +305,10 @@ describe("authentication API with isolated persistence fixtures", () => {
   });
 
   it("returns a generic 500 when the database lookup fails", async () => {
+    const user = fixtureUser();
+    users.set(user.id, user);
+    const token = await signedToken(user.id);
     dbMocks.findUnique.mockRejectedValueOnce(new Error("sensitive database detail"));
-    const token = await signedToken(randomUUID());
     const response = await requestWithToken(token);
 
     expect(response.status).toBe(500);
@@ -287,6 +320,7 @@ describe("authentication API with isolated persistence fixtures", () => {
     const { app } = await import("../app.ts");
     const missingAccount = await request(app)
       .post("/api/v1/auth/login")
+      .set(authHeaders)
       .send({ email: "missing@example.test", password });
 
     expect(missingAccount.status).toBe(401);
@@ -299,6 +333,7 @@ describe("authentication API with isolated persistence fixtures", () => {
     users.set(inactive.id, inactive);
     const inactiveAccount = await request(app)
       .post("/api/v1/auth/login")
+      .set(authHeaders)
       .send({ email: inactive.email, password });
 
     expect(inactiveAccount.status).toBe(401);

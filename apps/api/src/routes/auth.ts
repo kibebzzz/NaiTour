@@ -1,12 +1,22 @@
 import { Router } from "express";
 import rateLimit from "express-rate-limit";
 import { Prisma } from "../generated/prisma/client.ts";
-import { createAccessToken } from "../auth/token.ts";
 import { hashPassword, verifyPassword } from "../auth/password.ts";
 import { loginSchema, registrationSchema } from "../auth/schemas.ts";
 import { toUserView } from "../auth/user-view.ts";
+import {
+  createSessionInTransaction,
+  readRefreshCredential,
+  refreshCookieOptions,
+  refreshSession,
+  revokeSessionForCredential,
+  REFRESH_COOKIE_NAME,
+  REFRESH_COOKIE_PATH,
+} from "../auth/sessions.ts";
 import { prisma } from "../db/prisma.ts";
+import { env } from "../config/env.ts";
 import { authenticate } from "../middleware/authenticate.ts";
+import { requireAuthRequest } from "../middleware/require-auth-request.ts";
 
 export const authRouter = Router();
 
@@ -33,7 +43,7 @@ function validationResponse(issues: { path: PropertyKey[]; message: string }[]) 
   };
 }
 
-authRouter.post("/register", authRateLimit, async (request, response) => {
+authRouter.post("/register", authRateLimit, requireAuthRequest, async (request, response) => {
   const parsed = registrationSchema.safeParse(request.body);
   if (!parsed.success) {
     response.status(400).json(validationResponse(parsed.error.issues));
@@ -44,32 +54,43 @@ authRouter.post("/register", authRateLimit, async (request, response) => {
   const passwordHash = await hashPassword(input.password);
 
   try {
-    const user = await prisma.user.create({
-      data: {
-        email: input.email,
-        passwordHash,
-        role: input.role,
-        ...(input.role === "TOURIST"
-          ? {
-              touristProfile: {
-                create: { displayName: input.displayName, phone: input.phone },
-              },
-            }
-          : {
-              guideProfile: {
-                create: {
-                  displayName: input.displayName,
-                  phone: input.phone,
-                  bio: input.bio,
+    const { user, issued } = await prisma.$transaction(async (transaction) => {
+      const createdUser = await transaction.user.create({
+        data: {
+          email: input.email,
+          passwordHash,
+          role: input.role,
+          ...(input.role === "TOURIST"
+            ? {
+                touristProfile: {
+                  create: { displayName: input.displayName, phone: input.phone },
                 },
-              },
-            }),
-      },
-      include: { touristProfile: true, guideProfile: true },
+              }
+            : {
+                guideProfile: {
+                  create: {
+                    displayName: input.displayName,
+                    phone: input.phone,
+                    bio: input.bio,
+                  },
+                },
+              }),
+        },
+        include: { touristProfile: true, guideProfile: true },
+      });
+      const session = await createSessionInTransaction(
+        transaction,
+        createdUser.id,
+        createdUser.role,
+      );
+      return { user: createdUser, issued: session };
     });
-
-    const accessToken = await createAccessToken({ id: user.id, role: user.role });
-    response.status(201).json({ accessToken, user: toUserView(user) });
+    response.cookie(
+      REFRESH_COOKIE_NAME,
+      issued.refreshCredential,
+      refreshCookieOptions(issued.absoluteExpiresAt),
+    );
+    response.status(201).json({ accessToken: issued.accessToken, user: toUserView(user) });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       response.status(409).json({
@@ -81,7 +102,7 @@ authRouter.post("/register", authRateLimit, async (request, response) => {
   }
 });
 
-authRouter.post("/login", authRateLimit, async (request, response) => {
+authRouter.post("/login", authRateLimit, requireAuthRequest, async (request, response) => {
   const parsed = loginSchema.safeParse(request.body);
   if (!parsed.success) {
     response.status(400).json(validationResponse(parsed.error.issues));
@@ -103,8 +124,76 @@ authRouter.post("/login", authRateLimit, async (request, response) => {
     return;
   }
 
-  const accessToken = await createAccessToken({ id: user.id, role: user.role });
-  response.status(200).json({ accessToken, user: toUserView(user) });
+  const issued = await prisma.$transaction((transaction) =>
+    createSessionInTransaction(transaction, user.id, user.role),
+  );
+  response.cookie(
+    REFRESH_COOKIE_NAME,
+    issued.refreshCredential,
+    refreshCookieOptions(issued.absoluteExpiresAt),
+  );
+  response.status(200).json({ accessToken: issued.accessToken, user: toUserView(user) });
+});
+
+authRouter.post("/refresh", requireAuthRequest, async (request, response) => {
+  const credential = readRefreshCredential(request.headers.cookie);
+  if (!credential) {
+    response.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: REFRESH_COOKIE_PATH,
+    });
+    response.status(401).json({
+      error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+    });
+    return;
+  }
+
+  const refreshed = await refreshSession(credential);
+  if (refreshed?.kind === "in_progress") {
+    response.status(409).json({
+      error: {
+        code: "REFRESH_IN_PROGRESS",
+        message: "A session refresh is already completing. Please retry shortly.",
+      },
+    });
+    return;
+  }
+  if (!refreshed) {
+    response.clearCookie(REFRESH_COOKIE_NAME, {
+      httpOnly: true,
+      secure: env.NODE_ENV === "production",
+      sameSite: "lax",
+      path: REFRESH_COOKIE_PATH,
+    });
+    response.status(401).json({
+      error: { code: "UNAUTHENTICATED", message: "Authentication is required." },
+    });
+    return;
+  }
+
+  response.cookie(
+    REFRESH_COOKIE_NAME,
+    refreshed.refreshCredential,
+    refreshCookieOptions(refreshed.absoluteExpiresAt),
+  );
+  response.status(200).json({
+    accessToken: refreshed.accessToken,
+    user: refreshed.user,
+  });
+});
+
+authRouter.post("/logout", requireAuthRequest, async (request, response) => {
+  const credential = readRefreshCredential(request.headers.cookie);
+  response.clearCookie(REFRESH_COOKIE_NAME, {
+    httpOnly: true,
+    secure: env.NODE_ENV === "production",
+    sameSite: "lax",
+    path: REFRESH_COOKIE_PATH,
+  });
+  await revokeSessionForCredential(credential);
+  response.status(204).end();
 });
 
 authRouter.get("/me", authenticate, async (request, response) => {

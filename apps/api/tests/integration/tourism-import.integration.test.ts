@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { randomUUID } from "node:crypto";
 import { env } from "../../src/config/env.ts";
-import { createAccessToken } from "../../src/auth/token.ts";
+import { createTestAccessToken } from "./auth-test-utils.ts";
 import { hashPassword } from "../../src/auth/password.ts";
 import { prisma } from "../../src/db/prisma.ts";
 import { importTourismContent } from "../../src/scripts/tourism-import-core.ts";
@@ -71,7 +71,7 @@ async function getAdminToken() {
     },
   });
   createdTestUserIds.push(admin.id);
-  adminToken = await createAccessToken({ id: admin.id, role: admin.role });
+  adminToken = await createTestAccessToken(admin.id, admin.role);
   return adminToken;
 }
 

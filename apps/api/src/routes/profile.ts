@@ -3,6 +3,7 @@ import { profileUpdateSchema } from "../auth/schemas.ts";
 import { toUserView } from "../auth/user-view.ts";
 import { prisma } from "../db/prisma.ts";
 import { authenticate } from "../middleware/authenticate.ts";
+import { GuideApplicationError, saveGuideProfileFields } from "../guide/application-service.ts";
 
 export const profileRouter = Router();
 profileRouter.use(authenticate);
@@ -72,13 +73,24 @@ profileRouter.patch("/", async (request, response) => {
   if (user.role === "TOURIST") {
     await prisma.touristProfile.update({ where: { userId: user.id }, data: profileData });
   } else {
-    await prisma.guideProfile.update({
-      where: { userId: user.id },
-      data: {
+    try {
+      await saveGuideProfileFields(user.id, {
         ...profileData,
         ...(parsed.data.bio !== undefined ? { bio: parsed.data.bio } : {}),
-      },
-    });
+      });
+    } catch (error) {
+      if (error instanceof GuideApplicationError) {
+        response.status(error.status).json({
+          error: {
+            code: error.code,
+            message: error.message,
+            ...(error.fields ? { fields: error.fields } : {}),
+          },
+        });
+        return;
+      }
+      throw error;
+    }
   }
 
   const updatedUser = await prisma.user.findUniqueOrThrow({

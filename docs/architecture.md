@@ -54,11 +54,83 @@ update only their own profile. The initial administrator is created through the 
 `npm run admin:create` command, which reads a password without echoing it and refuses to run after
 an administrator already exists.
 
-The React authentication screen keeps its short-lived access token in memory. Reloading or signing
-out clears it. Authentication uses a 15-minute JWT; protected API requests load the current account
-role and active state from PostgreSQL. Tourism discovery endpoints are public and filter out
-unpublished content and content assigned to inactive categories. Category and content management
-API routes require the ADMIN role; there is no administration dashboard in this phase.
+The web application keeps its 15-minute access JWT in memory only. On startup it calls the refresh
+endpoint with the browser's HttpOnly cookie and restores the account without exposing that
+renewable credential to JavaScript. PostgreSQL stores an `AuthSession` and only SHA-256 hashes of
+high-entropy opaque refresh credentials. Each refresh rotates the credential transactionally. A
+session has a 30-day absolute lifetime and a 7-day idle timeout; activity never extends the absolute
+expiry. Reuse of a consumed token outside the short concurrent-request grace revokes that session.
+
+The refresh cookie is host-only, HttpOnly, `SameSite=Lax`, scoped to `/api/v1/auth`, and Secure in
+production. Cookie-authenticated login, registration, refresh, and logout require the exact
+configured `WEB_ORIGIN`, JSON content type, and `X-NaiTour-Request: 1`; credentialed CORS allows that
+origin only. Production deployment must use HTTPS and configure `WEB_ORIGIN` as the exact browser
+origin without a path or trailing slash. Logout revokes the cookie's session; access tokens include
+the session ID and protected requests check session revocation, expiry, current role, and account
+activity in PostgreSQL. Guide verification status is not carried in the token. The browser uses
+Web Locks for cross-tab refresh coordination where available, in-tab single-flight, and a short
+server-side overlap grace; a small local-storage lease fallback stores only lock metadata. The
+fallback is best-effort because browser storage cannot provide an atomic cross-tab compare-and-set.
+
+Tourism discovery endpoints remain public and filter out unpublished content and content assigned
+to inactive categories. Category and content management API routes require the ADMIN role; there is
+no administration dashboard in this phase.
+
+## Phase 5B guide profile and verification application foundation
+
+`GuideProfile` extends the existing one-to-one account profile with public display information,
+languages, guiding specializations, service areas, an experience summary, and a
+`GuideVerificationStatus`. The additive migration defaults all existing and new GUIDE profiles to
+`DRAFT`; no guide is automatically verified. `GuideVerificationHistory` stores append-only status
+transition events with actor and UTC timestamp. It separates applicant-facing feedback from
+private reviewer notes. Referential constraints protect the history and reviewer relationships.
+
+`GET` and `PATCH /api/v1/guide/application` plus `POST /api/v1/guide/application/submit` are
+authenticated GUIDE-only endpoints. Ownership always comes from the token, never a submitted user
+identifier. Submission validates required application fields and transitions DRAFT or REJECTED to
+PENDING in a transaction with its history event. Public fields cannot change during review. A
+VERIFIED guide who edits public profile details returns to DRAFT and must be reviewed again; a
+private phone-only update does not remove verification. Existing `/api/v1/profile` behavior remains
+available, with the same review-state protections applied to guide fields.
+
+The private application serializer can return the guide's own contact field and sanitized
+applicant-facing history. A separate public serializer excludes phone, account identifiers,
+verification workflow details, and reviewer notes, and emits a profile only for VERIFIED guides.
+Public guide listing and detail views are implemented by the Phase 5C.4 public guide API and
+frontend. Guide services, bookings, and messaging remain future work.
+
+### Phase 5C guide profile media and evidence uploads
+
+`GuideProfilePhotoAsset` and `GuideVerificationDocument` use the existing additive media metadata
+schema. Uploads use an API-local private storage adapter that defaults outside the repository and
+static web directories (`%LOCALAPPDATA%\\NaiTour\\private-media` on Windows); the directory is
+created only on an accepted upload. Storage keys are random, server-generated values and are never
+returned to owners. The adapter checks containment, uses exclusive private file creation, applies
+restrictive POSIX permissions where available, and refuses public/static storage roots.
+
+GUIDE-only routes allow profile-photo upload/replacement, private document upload/list/replacement/
+deletion, and owner document download. An ADMIN-only content route allows a reviewer to download a
+current document; this milestone does not add a review queue or approval decisions. The only public
+media route serves a profile-selected photo when its asset is approved and its active guide is
+verified. New photos remain pending, and replacing a photo leaves the prior approved public image
+selected. Pending images and all verification documents remain private.
+
+Photo uploads accept JPEG, PNG, and WebP up to 5 MiB. Sharp performs strict decoding, dimension and
+pixel-limit checks, orientation correction, resizing, and WebP re-encoding, which strips embedded
+metadata. Verification documents accept PDF/JPEG/PNG up to 10 MiB; scanned images are decoded and
+re-encoded to PNG. PDFs have their header and end marker checked and are only served as no-store
+attachments with a generic filename and sandbox/nosniff headers. This is not PDF sanitization or
+malware scanning, so uploaded PDFs remain untrusted. Both metadata and image content are validated
+server-side; client filenames are ignored.
+
+Private documents are owner-scoped by the authenticated GUIDE identity. ADMIN content access uses
+the existing authenticated role middleware. No public route serves document bytes or metadata.
+Evidence changes are blocked while a guide is pending or suspended. Material changes by a verified
+guide atomically return the application to DRAFT and append a verification-history event. Upload
+failure cleanup uses the existing purge states; no retention worker exists yet. The storage adapter
+is appropriate for local single-instance development; multi-instance production needs a private
+shared-storage adapter and an external malware-scanning/retention policy review before accepting
+real identity files. No paid identity service is used.
 
 ## Phase 3.5 tourism content provenance
 
@@ -134,9 +206,9 @@ and bulk downloads or prefetching are prohibited.
 
 ## Planned for later phases
 
-Guide verification and document storage, availability, bookings, payments, messaging, reviews,
-notifications, and audit records are not part of the current schema or API. They will be introduced
-in their respective roadmap phases.
+Document storage, guide services, availability, bookings, payments, messaging, reviews,
+notifications, and broader audit records are not part of this foundation and remain deferred to
+their respective roadmap phases.
 
 ## Initial cross-cutting decisions
 

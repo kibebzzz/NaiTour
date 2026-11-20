@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
-import { createAccessToken } from "../../src/auth/token.ts";
+import { createTestAccessToken } from "./auth-test-utils.ts";
 import { hashPassword } from "../../src/auth/password.ts";
 import { prisma } from "../../src/db/prisma.ts";
 import { app } from "../../src/app.ts";
@@ -107,7 +107,7 @@ async function createAdminToken() {
     },
   });
   userIds.push(user.id);
-  return createAccessToken({ id: user.id, role: user.role });
+  return createTestAccessToken(user.id, user.role);
 }
 
 beforeAll(async () => {

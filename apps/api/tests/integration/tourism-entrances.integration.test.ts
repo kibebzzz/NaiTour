@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import request from "supertest";
 import { hashPassword } from "../../src/auth/password.ts";
-import { createAccessToken } from "../../src/auth/token.ts";
+import { createTestAccessToken } from "./auth-test-utils.ts";
 import { env } from "../../src/config/env.ts";
 import { prisma } from "../../src/db/prisma.ts";
 import { app } from "../../src/app.ts";
@@ -63,7 +63,7 @@ async function createAdmin() {
     },
   });
   userIds.push(user.id);
-  return createAccessToken({ id: user.id, role: user.role });
+  return createTestAccessToken(user.id, user.role);
 }
 
 async function createTourist() {
@@ -75,7 +75,7 @@ async function createTourist() {
     },
   });
   userIds.push(user.id);
-  return createAccessToken({ id: user.id, role: user.role });
+  return createTestAccessToken(user.id, user.role);
 }
 
 async function createEntrance(
