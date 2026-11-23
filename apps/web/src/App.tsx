@@ -1,7 +1,9 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
 import { BrowsePage, DetailPage, DiscoveryHome, SearchPage } from "./views/Discovery.tsx";
 import GuideApplicationPage from "./views/GuideApplication.tsx";
+import GuideServicesPage from "./views/GuideServices.tsx";
 import GuideDiscoveryPage from "./views/Guides.tsx";
+import GuideServiceDiscoveryPage from "./views/GuideServiceDiscovery.tsx";
 import {
   authenticate,
   getCrossTabSessionStatus,
@@ -77,14 +79,30 @@ function SiteHeader({
           >
             Guides
           </button>
+          <button
+            className="text-sm font-semibold text-stone-700 hover:text-teal-800"
+            onClick={() => onNavigate("/services")}
+            type="button"
+          >
+            Guide services
+          </button>
           {session?.user.role === "GUIDE" && (
-            <button
-              className="text-sm font-semibold text-teal-800 hover:text-teal-900"
-              onClick={() => onNavigate("/guide/application")}
-              type="button"
-            >
-              Guide profile
-            </button>
+            <>
+              <button
+                className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+                onClick={() => onNavigate("/guide/application")}
+                type="button"
+              >
+                Guide profile
+              </button>
+              <button
+                className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+                onClick={() => onNavigate("/guide/services")}
+                type="button"
+              >
+                My services
+              </button>
+            </>
           )}
         </nav>
         <div className="flex items-center gap-2">
@@ -153,14 +171,30 @@ function SiteHeader({
         >
           Guides
         </button>
+        <button
+          className="shrink-0 whitespace-nowrap text-sm font-semibold text-stone-700"
+          onClick={() => onNavigate("/services")}
+          type="button"
+        >
+          Guide services
+        </button>
         {session?.user.role === "GUIDE" && (
-          <button
-            className="text-sm font-semibold text-teal-800"
-            onClick={() => onNavigate("/guide/application")}
-            type="button"
-          >
-            Guide profile
-          </button>
+          <>
+            <button
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
+              onClick={() => onNavigate("/guide/application")}
+              type="button"
+            >
+              Guide profile
+            </button>
+            <button
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
+              onClick={() => onNavigate("/guide/services")}
+              type="button"
+            >
+              My services
+            </button>
+          </>
         )}
       </nav>
     </header>
@@ -286,6 +320,7 @@ function App() {
   const authRoute = path === "/login" || path === "/register" || path === "/account";
   const detailMatch = path.match(/^\/(attractions|activities)\/([^/]+)$/);
   const guideDetailMatch = path.match(/^\/guides\/([^/]+)$/);
+  const guideServiceDetailMatch = path.match(/^\/services\/([^/]+)$/);
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900" data-route={`${path}${search}`}>
@@ -359,13 +394,22 @@ function App() {
                     Continue exploring
                   </button>
                   {session.user.role === "GUIDE" && (
-                    <button
-                      className="mt-3 w-fit rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900"
-                      onClick={() => navigate("/guide/application")}
-                      type="button"
-                    >
-                      Manage guide application
-                    </button>
+                    <>
+                      <button
+                        className="mt-3 w-fit rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900"
+                        onClick={() => navigate("/guide/application")}
+                        type="button"
+                      >
+                        Manage guide application
+                      </button>
+                      <button
+                        className="mt-3 w-fit rounded-xl border border-stone-300 px-5 py-3 font-semibold text-stone-800 transition hover:bg-stone-50"
+                        onClick={() => navigate("/guide/services")}
+                        type="button"
+                      >
+                        Manage my services
+                      </button>
+                    </>
                   )}
                 </div>
               </section>
@@ -538,6 +582,63 @@ function App() {
             <GuideDiscoveryPage onNavigate={navigate} />
           ) : guideDetailMatch ? (
             <GuideDiscoveryPage guideId={guideDetailMatch[1]} onNavigate={navigate} />
+          ) : path === "/services" ? (
+            <GuideServiceDiscoveryPage onNavigate={navigate} search={search} />
+          ) : guideServiceDetailMatch ? (
+            <GuideServiceDiscoveryPage
+              onNavigate={navigate}
+              serviceId={guideServiceDetailMatch[1]}
+            />
+          ) : path === "/guide/services" ? (
+            authStatus === "restoring" || crossTabStatus === "syncing" ? (
+              <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8" role="status">
+                {crossTabStatus === "syncing"
+                  ? "Checking for an account change in another NaiTour tab…"
+                  : "Restoring your secure session…"}
+              </main>
+            ) : authStatus === "error" || crossTabStatus === "error" ? (
+              <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+                <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
+                  <h1 className="text-3xl font-bold">Session check unavailable</h1>
+                  <p className="mt-3 leading-7 text-stone-600">
+                    We could not confirm the current account. Private guide actions are paused; this
+                    does not mean your credentials were rejected.
+                  </p>
+                  <button
+                    className="mt-6 rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+                    onClick={() => {
+                      if (crossTabStatus === "error") retryCrossTabSessionSync();
+                      else void retrySessionRestore();
+                    }}
+                    type="button"
+                  >
+                    Retry session check
+                  </button>
+                </section>
+              </main>
+            ) : session?.user.role === "GUIDE" ? (
+              <GuideServicesPage key={session.user.id} />
+            ) : (
+              <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+                <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
+                  <p className="text-sm font-semibold uppercase tracking-[0.16em] text-teal-800">
+                    Guide workspace
+                  </p>
+                  <h1 className="mt-3 text-3xl font-bold">Sign in as a guide</h1>
+                  <p className="mt-3 leading-7 text-stone-600">
+                    Service drafts and review information are private to their guide. Sign in with a
+                    GUIDE account to continue.
+                  </p>
+                  <button
+                    className="mt-6 rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+                    onClick={() => navigate("/login")}
+                    type="button"
+                  >
+                    Sign in
+                  </button>
+                </section>
+              </main>
+            )
           ) : path === "/map" ? (
             <Suspense
               fallback={

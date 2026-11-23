@@ -88,6 +88,26 @@ enum GuideDocumentRetentionHoldReason {
   OTHER
 }
 
+enum GuideServiceStatus {
+  DRAFT
+  PENDING
+  PUBLISHED
+  REJECTED
+  SUSPENDED
+  ARCHIVED
+}
+
+enum GuideServiceEventType {
+  CREATED
+  UPDATED
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SUSPENDED
+  REOPENED
+  ARCHIVED
+}
+
 model User {
   id                      String                      @id @default(uuid()) @db.Uuid
   email                   String                      @unique @db.VarChar(320)
@@ -106,6 +126,8 @@ model User {
   guideVerificationEvents GuideVerificationHistory[]  @relation("GuideVerificationActor")
   reviewedGuidePhotos     GuideProfilePhotoAsset[]    @relation("GuideProfilePhotoReviewer")
   reviewedGuideDocuments  GuideVerificationDocument[] @relation("GuideDocumentReviewer")
+  guideServiceEvents      GuideServiceReviewHistory[] @relation("GuideServiceHistoryActor")
+  reviewedGuideServices   GuideService[]              @relation("GuideServiceReviewer")
   authSessions            AuthSession[]
 
   @@index([role, isActive])
@@ -176,6 +198,7 @@ model GuideProfile {
   photoAssets             GuideProfilePhotoAsset[]    @relation("GuideProfilePhotoOwner")
   publicPhotoAsset        GuideProfilePhotoAsset?     @relation("GuidePublicProfilePhoto", fields: [userId, publicPhotoAssetId], references: [guideUserId, id], onDelete: Restrict, onUpdate: Cascade)
   verificationDocuments   GuideVerificationDocument[]
+  services                GuideService[]
 
   @@unique([userId, publicPhotoAssetId])
   @@index([verificationStatus, updatedAt])
@@ -296,6 +319,7 @@ model Attraction {
   sources                  AttractionSource[]
   entrances                AttractionEntrance[]
   generalLocation          AttractionGeneralLocation?
+  guideServices            GuideService[]
 
   @@index([status, categoryId, name])
   @@index([status, locationName])
@@ -329,6 +353,60 @@ model Activity {
   @@index([status, durationMinutes])
   @@index([status, price])
   @@map("activities")
+}
+
+model GuideService {
+  id                       String                    @id @default(uuid()) @db.Uuid
+  guideUserId              String                    @map("guide_user_id") @db.Uuid
+  attractionId             String?                   @map("attraction_id") @db.Uuid
+  title                    String                    @db.VarChar(120)
+  description              String                    @default("") @db.Text
+  serviceArea              String?                   @map("service_area") @db.VarChar(160)
+  durationMinutes          Int?                      @map("duration_minutes")
+  price                    Decimal?                  @db.Decimal(12, 2)
+  currency                 String                    @default("KES") @db.Char(3)
+  languages                String[]                  @default([])
+  availabilityDescription String?                   @map("availability_description") @db.VarChar(500)
+  status                   GuideServiceStatus        @default(DRAFT)
+  revision                 Int                       @default(1)
+  submittedRevision        Int?                      @map("submitted_revision")
+  submittedAt              DateTime?                 @map("submitted_at") @db.Timestamptz(6)
+  publishedAt              DateTime?                 @map("published_at") @db.Timestamptz(6)
+  approvedGuideVerifiedAt  DateTime?                 @map("approved_guide_verified_at") @db.Timestamptz(6)
+  reviewedAt               DateTime?                 @map("reviewed_at") @db.Timestamptz(6)
+  reviewedByUserId         String?                   @map("reviewed_by_user_id") @db.Uuid
+  applicantFeedback        String?                   @map("applicant_feedback") @db.VarChar(1000)
+  privateReviewNote        String?                   @map("private_review_note") @db.VarChar(1000)
+  createdAt                DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  guideProfile             GuideProfile              @relation(fields: [guideUserId], references: [userId], onDelete: Restrict)
+  attraction               Attraction?               @relation(fields: [attractionId], references: [id], onDelete: Restrict)
+  reviewedBy               User?                     @relation("GuideServiceReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
+  history                  GuideServiceReviewHistory[]
+
+  @@index([guideUserId, status, updatedAt])
+  @@index([status, createdAt])
+  @@index([attractionId, status])
+  @@map("guide_services")
+}
+
+model GuideServiceReviewHistory {
+  id                 String               @id @default(uuid()) @db.Uuid
+  serviceId          String               @map("service_id") @db.Uuid
+  actorUserId        String               @map("actor_user_id") @db.Uuid
+  serviceRevision    Int                  @map("service_revision")
+  eventType          GuideServiceEventType @map("event_type")
+  fromStatus         GuideServiceStatus?   @map("from_status")
+  toStatus           GuideServiceStatus    @map("to_status")
+  applicantFeedback  String?              @map("applicant_feedback") @db.VarChar(1000)
+  privateNote        String?              @map("private_note") @db.VarChar(1000)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  service            GuideService         @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  actor              User                 @relation("GuideServiceHistoryActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([serviceId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("guide_service_review_history")
 }
 
 model AttractionSource {

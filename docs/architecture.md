@@ -97,7 +97,8 @@ The private application serializer can return the guide's own contact field and 
 applicant-facing history. A separate public serializer excludes phone, account identifiers,
 verification workflow details, and reviewer notes, and emits a profile only for VERIFIED guides.
 Public guide listing and detail views are implemented by the Phase 5C.4 public guide API and
-frontend. Guide services, bookings, and messaging remain future work.
+frontend. Guide services are introduced in Phase 5D.1/5D.2 below; bookings and messaging remain
+future work.
 
 ### Phase 5C guide profile media and evidence uploads
 
@@ -131,6 +132,51 @@ failure cleanup uses the existing purge states; no retention worker exists yet. 
 is appropriate for local single-instance development; multi-instance production needs a private
 shared-storage adapter and an external malware-scanning/retention policy review before accepting
 real identity files. No paid identity service is used.
+
+### Phase 5D.1/5D.2 guide service foundation
+
+The additive `GuideService` model stores guide-owned service descriptions, service area, optional
+link to an existing attraction, duration, optional KES `Decimal(12,2)` price, languages, and
+descriptive availability information. The attraction foreign key uses `RESTRICT`; services never
+change tourism records. PostgreSQL checks enforce nonnegative prices, KES currency, positive
+durations, valid revisions, and required review metadata for pending/published states. The
+`GuideServiceReviewHistory` table records the actor, service revision, event and state transition;
+application code appends history entries and owner serializers omit internal reviewer notes.
+
+GUIDE-only APIs derive the owner from the authenticated session. Guides may save DRAFT records
+before verification. Submission requires complete service information, current active GUIDE status
+and current verification, and moves the service to PENDING transactionally. PENDING records are
+locked. Editing a REJECTED or PUBLISHED service creates a new DRAFT revision and clears old review
+and publication metadata. Archiving changes status without deleting the record. Optional attraction
+associations are accepted only while the attraction is published in an active category.
+
+### Phase 5D.3 service moderation
+
+ADMIN-only service review APIs provide a bounded queue, review detail, approval, rejection,
+suspension, and reopening. Approval requires the current submitted revision, complete service
+fields, an active currently VERIFIED guide, and an eligible linked attraction. Approval snapshots
+the guide's current verification timestamp and service revision. Rejection keeps private reviewer
+notes separate from applicant feedback; suspension immediately withdraws publication; reopening
+returns a service to PENDING. Decisions and review history are written in a serializable transaction,
+and reviewer identity is taken from the authenticated session. An administrator cannot review a
+service owned by their own account.
+
+### Phase 5D.4 public guide service discovery
+
+The public API lists and details only PUBLISHED services at their current submitted revision when
+the owner is an active GUIDE with current VERIFIED status and the exact guide verification timestamp
+captured at approval. A linked attraction must remain PUBLISHED in an active category. A later
+verification cycle does not restore a service approved against an older timestamp. Public
+serialization reuses the approved public guide profile and photograph path, and excludes contact
+details, applicant feedback, private reviewer notes, evidence metadata, storage keys, and review
+history. Responses use `Cache-Control: no-store`; the existing photo endpoint also rechecks current
+eligibility and uses no-store headers.
+
+Visitors can browse and search services at `/services` and open `/services/:serviceId`. The page
+supports bounded search, language, service-area and attraction filters, sorting, pagination, guide
+and attraction links, and loading/error/empty states. Missing KES prices are labelled "Price not
+listed"; only an explicit zero price is labelled "Free". Availability text is descriptive and does
+not provide live slots. Bookings, messaging, reviews, and payments remain out of Phase 5D.
 
 ## Phase 3.5 tourism content provenance
 
@@ -206,9 +252,9 @@ and bulk downloads or prefetching are prohibited.
 
 ## Planned for later phases
 
-Document storage, guide services, availability, bookings, payments, messaging, reviews,
-notifications, and broader audit records are not part of this foundation and remain deferred to
-their respective roadmap phases.
+Real availability scheduling, bookings, payments, messaging, reviews, notifications, and broader
+audit records remain deferred to their respective roadmap phases. Guide-owned service drafts,
+ADMIN moderation, and public service discovery are implemented in the Phase 5D section above.
 
 ## Initial cross-cutting decisions
 

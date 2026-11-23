@@ -32,6 +32,20 @@ management under `/api/v1`.
 | GET    | `/api/v1/guide/application`                                      | Read the caller's own private guide application (GUIDE) |
 | PATCH  | `/api/v1/guide/application`                                      | Update editable guide application fields (GUIDE)        |
 | POST   | `/api/v1/guide/application/submit`                               | Submit a complete application for review (GUIDE)        |
+| GET    | `/api/v1/guide/services`                                         | List the caller's own services with pagination (GUIDE)  |
+| POST   | `/api/v1/guide/services`                                         | Create a private service draft (GUIDE)                  |
+| GET    | `/api/v1/guide/services/:serviceId`                              | Read one owned service and safe history (GUIDE)         |
+| PATCH  | `/api/v1/guide/services/:serviceId`                              | Edit an eligible owned service (GUIDE)                  |
+| POST   | `/api/v1/guide/services/:serviceId/submit`                       | Submit a complete service for ADMIN review (GUIDE)      |
+| POST   | `/api/v1/guide/services/:serviceId/archive`                      | Archive an owned service without deleting it (GUIDE)    |
+| GET    | `/api/v1/guide-services`                                         | Browse currently eligible published guide services      |
+| GET    | `/api/v1/guide-services/:serviceId`                              | Read a currently eligible public service detail         |
+| GET    | `/api/v1/admin/guide-services`                                   | Paginated service review queue (ADMIN)                  |
+| GET    | `/api/v1/admin/guide-services/:serviceId`                        | Read service and moderation history (ADMIN)             |
+| POST   | `/api/v1/admin/guide-services/:serviceId/approve`                | Approve the current pending revision (ADMIN)            |
+| POST   | `/api/v1/admin/guide-services/:serviceId/reject`                 | Reject with private note and applicant feedback (ADMIN) |
+| POST   | `/api/v1/admin/guide-services/:serviceId/suspend`                | Suspend a published service (ADMIN)                     |
+| POST   | `/api/v1/admin/guide-services/:serviceId/reopen`                 | Reopen a suspended service as pending review (ADMIN)    |
 | GET    | `/api/v1/guide/profile-photo`                                    | List the caller's profile-photo review state (GUIDE)    |
 | POST   | `/api/v1/guide/profile-photo`                                    | Upload or replace a pending profile photograph (GUIDE)  |
 | GET    | `/api/v1/guide/verification-documents`                           | List the caller's private document metadata (GUIDE)     |
@@ -231,6 +245,82 @@ applicant feedback is returned only through that guide's private application/med
 API does not automatically delete documents; a final application review records a 90-day retention
 target and preserves legal/other holds.
 
+## Phase 5D.1 and 5D.2 guide-owned service foundation
+
+The authenticated GUIDE-only service routes above use the current session identity for ownership;
+request bodies cannot set a guide ID, moderation status, publication timestamps, reviewer, or review
+notes. Lists are paginated (maximum 50 items) and filtered only within the caller's records. A
+different guide's service ID returns the same `404 SERVICE_NOT_FOUND` as an unknown ID.
+
+`POST /api/v1/guide/services` creates a private `DRAFT`; drafts can be saved before guide
+verification. `PATCH` is allowed for `DRAFT`, `REJECTED`, or `PUBLISHED` records. Editing a rejected
+service returns it to `DRAFT`. Editing a published service also returns it to `DRAFT`, clears its
+publication/review snapshot and starts a new revision. A `PENDING` service is locked. `POST
+/api/v1/guide/services/:serviceId/submit` requires a complete service and a currently active,
+`VERIFIED` guide account; it records the submitted revision and moves the service to `PENDING` in a
+transaction. `POST .../:serviceId/archive` archives eligible owned records without deleting them;
+pending and suspended records are locked.
+
+### Phase 5D.3 ADMIN service moderation
+
+Guide service moderation is available only to authenticated, active `ADMIN` accounts. The review
+queue defaults to `PENDING`, accepts a bounded `page`, `pageSize` (maximum 50), `status`, and
+search term `q`, and excludes services owned by the reviewing administrator. Review detail includes
+only service-review fields, a limited guide profile, current guide/account eligibility, attraction
+eligibility, and up to 100 history events; it does not include contact information or private media.
+Every decision requires a private reviewer note. Rejection also requires separate applicant-facing
+feedback. The service owner can see that feedback but never the private note.
+
+Approval is conditional on the service still being `PENDING` at its current submitted revision,
+complete and valid, linked only to a currently published attraction in an active category when an
+attraction is selected, and owned by an active guide whose current verification is `VERIFIED`.
+Approval snapshots the guide's current `verifiedAt` and the service revision. Suspension changes a
+`PUBLISHED` service to `SUSPENDED` and clears its publication eligibility immediately. Reopening a
+suspended service returns it to `PENDING`; it never republishes automatically. Decisions and their
+append-only history are written in one serializable transaction, and competing or repeated
+decisions receive a conflict response. Public service discovery is documented in the Phase 5D.4
+section below.
+
+Price inputs are decimal strings with no more than two fractional digits and are stored as
+`Decimal(12,2)` in KES. Optional attraction links are accepted only for currently published
+attractions in active categories. Descriptive availability text is not a calendar, reservation, or
+booking system. The owner serializer omits reviewer identity, private notes, internal approval
+snapshots, and storage or account data. Review-history entries are appended transactionally by the
+service layer. ADMIN moderation and public service endpoints are documented in the Phase 5D.3 and
+Phase 5D.4 sections below.
+
+### Phase 5D.4 public service discovery
+
+`GET /api/v1/guide-services` accepts bounded `page` (1–10,000), `pageSize` (1–50, default 12),
+`q`, `language`, `serviceArea`, `attraction`, `attractionId`, and `sort` (`title`, `price-asc`,
+`price-desc`, or `duration-asc`). Unknown filters and invalid values return `400 VALIDATION_ERROR`.
+Search and filters are parameterized and applied in PostgreSQL. `GET
+/api/v1/guide-services/:serviceId` returns `{ "service": ... }`; the list returns `services` and
+pagination metadata. Both routes set `Cache-Control: no-store` and `Pragma: no-cache`. A missing,
+unpublished, archived, suspended, rejected, or otherwise ineligible service returns a generic `404
+SERVICE_NOT_FOUND`.
+
+`PUBLISHED` services are managed by the ADMIN moderation routes. Public service queries require an
+active GUIDE account, current `VERIFIED` guide state, the exact `verifiedAt` snapshot captured by
+approval, a published reviewed service revision, and—when linked—a still-published attraction in
+an active category. This prevents a prior approval from becoming public again after guide
+verification changes. Tourist-facing service discovery and administrator service review are
+implemented in Phase 5D.3 and Phase 5D.4.
+
+The public service projection allowlists service title and description, service area, duration,
+optional decimal KES price, languages, general availability description, eligible linked-attraction
+details, and the existing public guide profile fields. It excludes account contact details,
+applicant feedback, private reviewer notes, verification evidence, storage identifiers, and review
+history. Any linked attraction must still be `PUBLISHED` in an active category. The approved photo
+URL is served by the existing public photo route, which rechecks guide/photo eligibility and is also
+`no-store`.
+
+The public web routes are `/services` and `/services/:serviceId`. Visitors can search and filter by
+language, service area, and attraction, sort and paginate results, then follow links to the public
+guide profile or published attraction. Missing prices display as "Price not listed"; an explicitly
+zero KES price displays as "Free". Availability descriptions do not represent live slots. Service
+discovery does not create bookings, messages, payments, reviews, or ratings.
+
 Tourism browse and detail endpoints are public and return published records only. Lists accept
 `page` (default `1`, maximum `1000`), `pageSize` (default `12`, maximum `50`), `q`, `category` (category slug), and
 `location`. Attractions also accept `minPrice` and `maxPrice` for entry fee; activities accept
@@ -269,9 +359,10 @@ activity `PATCH` endpoint.
 
 ## Planned endpoints and functionality
 
-Manual guide verification, availability, bookings, M-Pesa payments, request-and-response messaging,
+Real availability scheduling, bookings, M-Pesa payments, request-and-response messaging,
 completed-experience reviews, notifications, and audit history are not implemented yet. Their
-routes and data models belong to later roadmap phases.
+routes and data models belong to later roadmap phases. Phase 5D.3 service moderation and Phase 5D.4
+public service discovery are implemented above.
 
 The API and web application have separate development and build commands.
 
