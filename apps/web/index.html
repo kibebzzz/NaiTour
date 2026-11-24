@@ -5,6 +5,28 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0f766e" />
     <title>NaiTour | Nairobi Tourist Companion</title>
+    <script>
+      (() => {
+        const key = "naitour:theme";
+        let preference = "system";
+        try {
+          const saved = localStorage.getItem(key);
+          if (saved === "light" || saved === "dark" || saved === "system") preference = saved;
+        } catch {
+          // The application still starts with the operating system preference.
+        }
+        let systemIsDark = false;
+        try {
+          systemIsDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+        } catch {
+          // Older browsers fall back to light mode.
+        }
+        const theme = preference === "system" ? (systemIsDark ? "dark" : "light") : preference;
+        document.documentElement.dataset.theme = theme;
+        document.documentElement.dataset.themePreference = preference;
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

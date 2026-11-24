@@ -7,6 +7,7 @@ import GuideDiscoveryPage from "./views/Guides.tsx";
 import GuideServiceDiscoveryPage from "./views/GuideServiceDiscovery.tsx";
 import TouristRequestsPage from "./views/TouristRequests.tsx";
 import GuideRequestsPage from "./views/GuideRequests.tsx";
+import ThemeControl from "./components/ThemeControl.tsx";
 import {
   authenticate,
   getCrossTabSessionStatus,
@@ -20,6 +21,12 @@ import {
   type AuthSession,
   type CrossTabSessionStatus,
 } from "./api/session.ts";
+import {
+  createBrowserThemeController,
+  readThemePreference,
+  type ThemeController,
+  type ThemePreference,
+} from "./theme.ts";
 
 const MapDiscovery = lazy(() => import("./views/MapDiscovery.tsx"));
 
@@ -114,11 +121,15 @@ function SiteHeader({
   onNavigate,
   session,
   onSignOut,
+  themePreference,
+  onThemeChange,
   currentPath,
 }: {
   onNavigate: (path: string) => void;
   session: AuthSession | null;
   onSignOut: () => void;
+  themePreference: ThemePreference;
+  onThemeChange: (preference: ThemePreference) => void;
   currentPath: string;
 }) {
   const [guideDropdownOpen, setGuideDropdownOpen] = useState(false);
@@ -157,7 +168,7 @@ function SiteHeader({
   }
 
   return (
-    <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
+    <header className="naitour-glass-header sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8 lg:px-10">
         <button
           className="flex items-center gap-2 text-left"
@@ -175,7 +186,7 @@ function SiteHeader({
             </span>
           </span>
         </button>
-        <nav className="hidden items-center gap-3 md:flex lg:gap-6" aria-label="Main navigation">
+        <nav className="hidden items-center gap-3 lg:flex lg:gap-5" aria-label="Main navigation">
           <button
             className="text-sm font-semibold text-stone-700 hover:text-teal-800"
             onClick={() => onNavigate("/attractions")}
@@ -211,6 +222,12 @@ function SiteHeader({
           >
             Guide services
           </button>
+          <ThemeControl
+            className="ml-1"
+            compact
+            onChange={onThemeChange}
+            preference={themePreference}
+          />
           {session?.user.role === "GUIDE" && (
             <div className="relative" ref={guideDropdownRef}>
               <button
@@ -233,7 +250,7 @@ function SiteHeader({
               <div
                 id="guide-dashboard-menu"
                 ref={guideDropdownMenuRef}
-                className="absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl"
+                className="naitour-glass-menu absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl"
                 aria-label="Guide Dashboard destinations"
                 role="group"
                 hidden={!guideDropdownOpen}
@@ -307,7 +324,7 @@ function SiteHeader({
         </div>
       </div>
       <nav
-        className="flex justify-start gap-6 overflow-x-auto border-t border-stone-100 px-5 py-2 md:hidden"
+        className="naitour-glass-mobile-nav flex flex-wrap items-center justify-start gap-x-4 gap-y-2 border-t border-stone-100 px-5 py-2 lg:hidden"
         aria-label="Explore NaiTour"
       >
         <button
@@ -345,6 +362,7 @@ function SiteHeader({
         >
           Guide services
         </button>
+        <ThemeControl className="ml-auto" onChange={onThemeChange} preference={themePreference} />
         {session?.user.role === "GUIDE" && (
           <button
             className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold ${mobileGuideOpen || activeGuideDestination ? "bg-teal-50 text-teal-900" : "text-teal-800"}`}
@@ -369,7 +387,7 @@ function SiteHeader({
       {session?.user.role === "GUIDE" && (
         <nav
           id="mobile-guide-dashboard"
-          className="border-t border-teal-100 bg-teal-50/70 px-5 py-3 md:hidden sm:px-8"
+          className="naitour-glass-panel border-t border-teal-100 bg-teal-50/70 px-5 py-3 lg:hidden sm:px-8"
           aria-label="Guide Dashboard"
           hidden={!mobileGuideOpen}
         >
@@ -417,6 +435,27 @@ function App() {
   const [error, setError] = useState("");
   const [sessionNotice, setSessionNotice] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() =>
+    readThemePreference(),
+  );
+  const themeControllerRef = useRef<ThemeController | null>(null);
+
+  useEffect(() => {
+    const controller = createBrowserThemeController();
+    themeControllerRef.current = controller;
+    const unsubscribe = controller.subscribe(setThemePreference);
+    setThemePreference(controller.preference);
+    return () => {
+      unsubscribe();
+      controller.destroy();
+      themeControllerRef.current = null;
+    };
+  }, []);
+
+  function changeTheme(preference: ThemePreference) {
+    setThemePreference(preference);
+    themeControllerRef.current?.setPreference(preference);
+  }
 
   useEffect(() => {
     const onLocationChange = () => {
@@ -527,7 +566,14 @@ function App() {
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900" data-route={`${path}${search}`}>
-      <SiteHeader onNavigate={navigate} session={session} onSignOut={signOut} currentPath={path} />
+      <SiteHeader
+        onNavigate={navigate}
+        session={session}
+        onSignOut={signOut}
+        themePreference={themePreference}
+        onThemeChange={changeTheme}
+        currentPath={path}
+      />
       {sessionNotice && (
         <p className="bg-amber-50 px-5 py-3 text-center text-sm text-amber-900" role="alert">
           {sessionNotice}

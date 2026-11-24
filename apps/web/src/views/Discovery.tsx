@@ -105,11 +105,19 @@ function kindLabel(kind: ContentKind) {
   return kind === "attractions" ? "Attractions" : "Activities";
 }
 
-function ContentGrid({ items, kind }: { items: TourismContent[]; kind: ContentKind }) {
+function ContentGrid({
+  items,
+  kind,
+  glass = false,
+}: {
+  items: TourismContent[];
+  kind: ContentKind;
+  glass?: boolean;
+}) {
   return (
     <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
       {items.map((item) => (
-        <ContentCard content={item} key={item.id} kind={kind} />
+        <ContentCard content={item} key={item.id} kind={kind} glass={glass} />
       ))}
     </div>
   );
@@ -346,7 +354,7 @@ function FeaturedSection({
       ) : error ? (
         <ErrorState message={error} onRetry={onRetry} />
       ) : items.length ? (
-        <ContentGrid items={items} kind={kind} />
+        <ContentGrid items={items} kind={kind} glass />
       ) : (
         <EmptyState
           title={`No ${kindLabel(kind).toLowerCase()} published yet`}

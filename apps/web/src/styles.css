@@ -6,10 +6,83 @@
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  color-scheme: light;
+  --nt-page: #f5f5f4;
+  --nt-surface: #ffffff;
+  --nt-surface-muted: #f5f5f4;
+  --nt-surface-soft: #e7e5e4;
+  --nt-text: #1c1917;
+  --nt-text-secondary: #57534e;
+  --nt-text-muted: #78716c;
+  --nt-border: #e7e5e4;
+  --nt-accent-soft: #f0fdfa;
+  --nt-accent-soft-strong: #ccfbf1;
+  --nt-accent-border: #99f6e4;
+  --nt-accent-text: #134e4a;
+  --nt-warning-surface: #fffbeb;
+  --nt-warning-border: #fde68a;
+  --nt-warning-text: #78350f;
+  --nt-danger-surface: #fef2f2;
+  --nt-danger-border: #fecaca;
+  --nt-danger-text: #7f1d1d;
+  --nt-glass-nav-fallback: #ffffff;
+  --nt-glass-nav: rgb(255 255 255 / 88%);
+  --nt-glass-menu-fallback: #ffffff;
+  --nt-glass-menu: rgb(255 255 255 / 95%);
+  --nt-glass-panel-fallback: #f0fdfa;
+  --nt-glass-panel: rgb(240 253 250 / 92%);
+  --nt-glass-feature-fallback: #ffffff;
+  --nt-glass-feature: rgb(255 255 255 / 93%);
+  --nt-glass-context-fallback: #ffffff;
+  --nt-glass-context: rgb(255 255 255 / 96%);
+  --nt-glass-border: rgb(28 25 23 / 12%);
+  --nt-glass-highlight: rgb(255 255 255 / 72%);
+  --nt-glass-shadow: 0 12px 30px rgb(28 25 23 / 9%);
 }
 
 html {
   scroll-behavior: auto;
+}
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --nt-page: #111918;
+  --nt-surface: #1c2725;
+  --nt-surface-muted: #202c2a;
+  --nt-surface-soft: #2b3936;
+  --nt-text: #f5f5f4;
+  --nt-text-secondary: #d6d3d1;
+  --nt-text-muted: #b7b0a8;
+  --nt-border: #3a4946;
+  --nt-accent-soft: #14342f;
+  --nt-accent-soft-strong: #1c4941;
+  --nt-accent-border: #34776d;
+  --nt-accent-text: #99f6e4;
+  --nt-warning-surface: #352b15;
+  --nt-warning-border: #70551e;
+  --nt-warning-text: #fde68a;
+  --nt-danger-surface: #351f21;
+  --nt-danger-border: #74383c;
+  --nt-danger-text: #fecaca;
+  --nt-glass-nav-fallback: #17211f;
+  --nt-glass-nav: rgb(23 33 31 / 90%);
+  --nt-glass-menu-fallback: #1c2725;
+  --nt-glass-menu: rgb(28 39 37 / 96%);
+  --nt-glass-panel-fallback: #193a34;
+  --nt-glass-panel: rgb(25 58 52 / 94%);
+  --nt-glass-feature-fallback: #1c2725;
+  --nt-glass-feature: rgb(28 39 37 / 93%);
+  --nt-glass-context-fallback: #1c2725;
+  --nt-glass-context: rgb(28 39 37 / 96%);
+  --nt-glass-border: rgb(255 255 255 / 13%);
+  --nt-glass-highlight: rgb(255 255 255 / 7%);
+  --nt-glass-shadow: 0 14px 34px rgb(0 0 0 / 26%);
+}
+
+html,
+body {
+  background-color: var(--nt-page);
+  color: var(--nt-text);
 }
 
 .map-surface {
@@ -77,6 +150,10 @@ textarea {
 :where(button, a, input, select, textarea):focus-visible {
   outline: 3px solid rgb(15 118 110 / 75%);
   outline-offset: 3px;
+}
+
+html[data-theme="dark"] :where(button, a, input, select, textarea):focus-visible {
+  outline-color: #5eead4;
 }
 
 .naitour-route-enter {
@@ -170,6 +247,10 @@ textarea {
   outline-offset: 2px;
 }
 
+html[data-theme="dark"] .guide-discovery :is(button, input):focus-visible {
+  outline-color: #5eead4;
+}
+
 @keyframes naitour-route-arrive {
   from {
     opacity: 0.82;
@@ -209,6 +290,316 @@ textarea {
 @keyframes naitour-shimmer {
   to {
     transform: translateX(100%);
+  }
+}
+
+/*
+ * Semantic theme bridge for the existing Tailwind palette. Keeping these
+ * tokens centralized lets current screens retain their layout and branding
+ * while switching surfaces, text, borders and feedback colors together.
+ */
+[class~="bg-white"] {
+  background-color: var(--nt-surface);
+}
+
+[class~="bg-white/70"] {
+  background-color: color-mix(in srgb, var(--nt-surface) 70%, transparent);
+}
+
+[class~="bg-white/80"] {
+  background-color: color-mix(in srgb, var(--nt-surface) 80%, transparent);
+}
+
+[class~="bg-white/95"] {
+  background-color: color-mix(in srgb, var(--nt-surface) 95%, transparent);
+}
+
+[class~="bg-stone-50"],
+[class~="bg-stone-100"] {
+  background-color: var(--nt-surface-muted);
+}
+
+[class~="bg-stone-200"] {
+  background-color: var(--nt-surface-soft);
+}
+
+[class~="bg-teal-50"] {
+  background-color: var(--nt-accent-soft);
+}
+
+[class~="bg-teal-50/70"] {
+  background-color: color-mix(in srgb, var(--nt-accent-soft) 70%, transparent);
+}
+
+[class~="bg-teal-100"] {
+  background-color: var(--nt-accent-soft-strong);
+}
+
+[class~="bg-amber-50"],
+[class~="bg-amber-100"] {
+  background-color: var(--nt-warning-surface);
+}
+
+[class~="bg-red-50"],
+[class~="bg-red-100"] {
+  background-color: var(--nt-danger-surface);
+}
+
+[class~="bg-rose-50"],
+[class~="bg-rose-100"] {
+  background-color: var(--nt-danger-surface);
+}
+
+[class~="text-stone-900"],
+[class~="text-stone-800"] {
+  color: var(--nt-text);
+}
+
+[class~="text-stone-700"],
+[class~="text-stone-600"] {
+  color: var(--nt-text-secondary);
+}
+
+[class~="text-stone-500"],
+[class~="text-stone-400"] {
+  color: var(--nt-text-muted);
+}
+
+[class~="text-teal-700"],
+[class~="text-teal-800"],
+[class~="text-teal-900"],
+[class~="text-teal-950"] {
+  color: var(--nt-accent-text);
+}
+
+[class~="text-amber-800"],
+[class~="text-amber-900"],
+[class~="text-amber-950"] {
+  color: var(--nt-warning-text);
+}
+
+[class~="text-red-800"],
+[class~="text-red-900"],
+[class~="text-red-950"] {
+  color: var(--nt-danger-text);
+}
+
+[class~="text-rose-700"],
+[class~="text-rose-800"],
+[class~="text-rose-900"],
+[class~="text-rose-950"] {
+  color: var(--nt-danger-text);
+}
+
+[class~="border-stone-100"],
+[class~="border-stone-200"],
+[class~="border-stone-300"] {
+  border-color: var(--nt-border);
+}
+
+[class~="border-teal-100"],
+[class~="border-teal-200"],
+[class~="border-teal-500"],
+[class~="border-teal-700"],
+[class~="border-teal-800"] {
+  border-color: var(--nt-accent-border);
+}
+
+[class~="border-amber-200"],
+[class~="border-amber-700"],
+[class~="border-amber-800"],
+[class~="border-amber-900"] {
+  border-color: var(--nt-warning-border);
+}
+
+[class~="border-red-200"] {
+  border-color: var(--nt-danger-border);
+}
+
+[class~="border-rose-200"],
+[class~="border-rose-300"] {
+  border-color: var(--nt-danger-border);
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  background-color: var(--nt-surface);
+  color: var(--nt-text);
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--nt-text-muted);
+  opacity: 1;
+}
+
+html[data-theme="dark"] .naitour-skeleton::after {
+  background: linear-gradient(
+    100deg,
+    transparent 20%,
+    color-mix(in srgb, var(--nt-text) 10%, transparent) 48%,
+    transparent 76%
+  );
+}
+
+html[data-theme="dark"] .map-surface .leaflet-popup-content-wrapper,
+html[data-theme="dark"] .map-surface .leaflet-popup-tip,
+html[data-theme="dark"] .map-surface .leaflet-bar a,
+html[data-theme="dark"] .map-surface .leaflet-bar a:hover {
+  background-color: var(--nt-surface);
+  color: var(--nt-text);
+}
+
+html[data-theme="dark"] .map-surface .leaflet-bar a {
+  border-color: var(--nt-border);
+}
+
+html[data-theme="dark"] .map-surface .leaflet-control-attribution {
+  background-color: rgb(28 39 37 / 92%);
+  color: var(--nt-text-secondary);
+}
+
+html[data-theme="dark"] .map-surface .leaflet-control-attribution a {
+  color: var(--nt-accent-text);
+}
+
+html[data-theme="dark"] [class~="hover:bg-stone-50"]:hover,
+html[data-theme="dark"] [class~="hover:bg-stone-100"]:hover,
+html[data-theme="dark"] [class~="disabled:bg-stone-100"]:disabled {
+  background-color: var(--nt-surface-soft);
+}
+
+html[data-theme="dark"] [class~="hover:bg-teal-50"]:hover {
+  background-color: var(--nt-accent-soft);
+}
+
+html[data-theme="dark"] [class~="hover:bg-teal-100"]:hover {
+  background-color: var(--nt-accent-soft-strong);
+}
+
+html[data-theme="dark"] [class~="hover:bg-rose-50"]:hover {
+  background-color: var(--nt-danger-surface);
+}
+
+html[data-theme="dark"] [class~="hover:text-teal-800"]:hover,
+html[data-theme="dark"] [class~="hover:text-teal-900"]:hover {
+  color: var(--nt-accent-text);
+}
+
+html[data-theme="dark"] [class~="from-teal-100"] {
+  --tw-gradient-from: var(--nt-accent-soft-strong);
+}
+
+html[data-theme="dark"] [class~="via-amber-50"] {
+  --tw-gradient-via: var(--nt-warning-surface);
+}
+
+html[data-theme="dark"] [class~="to-stone-200"] {
+  --tw-gradient-to: var(--nt-surface-soft);
+}
+
+html[data-theme="dark"] .map-surface .leaflet-marker-icon:focus-visible,
+html[data-theme="dark"] .map-surface .leaflet-control-zoom a:focus-visible {
+  outline-color: #5eead4;
+}
+
+.naitour-glass-header,
+.naitour-glass-mobile-nav {
+  background-color: var(--nt-glass-nav-fallback);
+  border-color: var(--nt-glass-border);
+}
+
+.naitour-glass-header {
+  box-shadow: 0 1px 0 var(--nt-glass-highlight);
+}
+
+.naitour-glass-menu {
+  background-color: var(--nt-glass-menu-fallback);
+  border-color: var(--nt-glass-border);
+  box-shadow: var(--nt-glass-shadow);
+}
+
+.naitour-glass-panel {
+  background-color: var(--nt-glass-panel-fallback);
+  border-color: var(--nt-glass-border);
+  box-shadow: inset 0 1px 0 var(--nt-glass-highlight);
+}
+
+.naitour-glass-feature {
+  background-color: var(--nt-glass-feature-fallback);
+  border-color: var(--nt-glass-border);
+  box-shadow: var(--nt-glass-shadow);
+}
+
+.naitour-glass-context {
+  background-color: var(--nt-glass-context-fallback);
+  border-color: var(--nt-glass-border);
+}
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .naitour-glass-header,
+  .naitour-glass-mobile-nav {
+    background-color: var(--nt-glass-nav);
+    -webkit-backdrop-filter: saturate(125%) blur(9px);
+    backdrop-filter: saturate(125%) blur(9px);
+  }
+
+  .naitour-glass-menu {
+    background-color: var(--nt-glass-menu);
+    -webkit-backdrop-filter: saturate(120%) blur(8px);
+    backdrop-filter: saturate(120%) blur(8px);
+  }
+
+  .naitour-glass-panel {
+    background-color: var(--nt-glass-panel);
+    -webkit-backdrop-filter: saturate(118%) blur(7px);
+    backdrop-filter: saturate(118%) blur(7px);
+  }
+
+  .naitour-glass-feature {
+    background-color: var(--nt-glass-feature);
+    -webkit-backdrop-filter: saturate(112%) blur(4px);
+    backdrop-filter: saturate(112%) blur(4px);
+  }
+
+  .naitour-glass-context {
+    background-color: var(--nt-glass-context);
+    -webkit-backdrop-filter: saturate(112%) blur(5px);
+    backdrop-filter: saturate(112%) blur(5px);
+  }
+}
+
+@media (max-width: 639px) {
+  .naitour-glass-header,
+  .naitour-glass-mobile-nav {
+    -webkit-backdrop-filter: saturate(118%) blur(6px);
+    backdrop-filter: saturate(118%) blur(6px);
+  }
+
+  .naitour-glass-feature,
+  .naitour-glass-context {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .naitour-glass-feature {
+    background-color: var(--nt-glass-feature-fallback);
+  }
+
+  .naitour-glass-context {
+    background-color: var(--nt-glass-context-fallback);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .naitour-glass-header,
+  .naitour-glass-mobile-nav,
+  .naitour-glass-menu,
+  .naitour-glass-panel,
+  .naitour-glass-feature,
+  .naitour-glass-context {
+    transition: none !important;
   }
 }
 

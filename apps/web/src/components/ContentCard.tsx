@@ -1,13 +1,21 @@
 import { useState } from "react";
 import { formatTourismPrice, type ContentKind, type TourismContent } from "../api/tourism.ts";
 
-export function ContentCard({ content, kind }: { content: TourismContent; kind: ContentKind }) {
+export function ContentCard({
+  content,
+  kind,
+  glass = false,
+}: {
+  content: TourismContent;
+  kind: ContentKind;
+  glass?: boolean;
+}) {
   const [imageFailed, setImageFailed] = useState(false);
   const image = content.imageReferences[0];
 
   return (
     <a
-      className="naitour-content-card group overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm focus:outline-none"
+      className={`naitour-content-card group overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm focus:outline-none ${glass ? "naitour-glass-feature" : ""}`}
       href={`/${kind}/${encodeURIComponent(content.slug)}`}
       data-naitour-link
       onClick={(event) => {
