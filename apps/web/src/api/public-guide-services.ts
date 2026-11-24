@@ -20,6 +20,8 @@ export type PublicGuideServiceFilters = {
   serviceArea?: string;
   attraction?: string;
   attractionId?: string;
+  categoryId?: string;
+  guideId?: string;
   sort?: "title" | "price-asc" | "price-desc" | "duration-asc";
   page?: number;
   pageSize?: number;
@@ -187,11 +189,39 @@ export function buildPublicGuideServiceQuery(filters: PublicGuideServiceFilters 
   params.set("page", String(filters.page ?? 1));
   params.set("pageSize", String(filters.pageSize ?? 12));
   params.set("sort", filters.sort ?? "title");
-  for (const key of ["q", "language", "serviceArea", "attraction", "attractionId"] as const) {
+  for (const key of [
+    "q",
+    "language",
+    "serviceArea",
+    "attraction",
+    "attractionId",
+    "categoryId",
+    "guideId",
+  ] as const) {
     const value = filters[key]?.trim();
     if (value) params.set(key, value);
   }
   return params;
+}
+
+export function parsePublicGuideServiceFilters(search: string): PublicGuideServiceFilters {
+  const params = new URLSearchParams(search);
+  const rawPage = Number(params.get("page") ?? 1);
+  const rawPageSize = Number(params.get("pageSize") ?? 12);
+  const sort = params.get("sort");
+  return {
+    q: params.get("q") ?? undefined,
+    language: params.get("language") ?? undefined,
+    serviceArea: params.get("serviceArea") ?? undefined,
+    attraction: params.get("attraction") ?? undefined,
+    attractionId: isUuid(params.get("attractionId")) ? params.get("attractionId")! : undefined,
+    categoryId: isUuid(params.get("categoryId")) ? params.get("categoryId")! : undefined,
+    guideId: isUuid(params.get("guideId")) ? params.get("guideId")! : undefined,
+    sort: sort === "price-asc" || sort === "price-desc" || sort === "duration-asc" ? sort : "title",
+    page: Number.isSafeInteger(rawPage) && rawPage >= 1 && rawPage <= 10_000 ? rawPage : 1,
+    pageSize:
+      Number.isSafeInteger(rawPageSize) && rawPageSize >= 1 && rawPageSize <= 50 ? rawPageSize : 12,
+  };
 }
 
 export async function fetchPublicGuideServices(

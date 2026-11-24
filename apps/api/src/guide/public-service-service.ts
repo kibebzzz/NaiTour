@@ -65,6 +65,8 @@ function publicEligibilityWhere(filters: PublicGuideServiceListQuery, serviceId?
       OR position(lower(${query}) in lower(service."description")) > 0
       OR position(lower(${query}) in lower(coalesce(service."service_area", ''))) > 0
       OR position(lower(${query}) in lower(coalesce(attraction."name", ''))) > 0
+      OR position(lower(${query}) in lower(coalesce(attraction."location_name", ''))) > 0
+      OR position(lower(${query}) in lower(coalesce(attraction."address", ''))) > 0
       OR position(lower(${query}) in lower(profile."display_name")) > 0
       OR EXISTS (SELECT 1 FROM unnest(service."languages") AS language(value)
         WHERE position(lower(${query}) in lower(language.value)) > 0)
@@ -81,7 +83,11 @@ function publicEligibilityWhere(filters: PublicGuideServiceListQuery, serviceId?
   }
   if (filters.serviceArea) {
     conditions.push(
-      Prisma.sql`position(lower(${filters.serviceArea}) in lower(coalesce(service."service_area", ''))) > 0`,
+      Prisma.sql`(
+        position(lower(${filters.serviceArea}) in lower(coalesce(service."service_area", ''))) > 0
+        OR position(lower(${filters.serviceArea}) in lower(coalesce(attraction."location_name", ''))) > 0
+        OR position(lower(${filters.serviceArea}) in lower(coalesce(attraction."address", ''))) > 0
+      )`,
     );
   }
   if (filters.attraction) {
@@ -91,6 +97,14 @@ function publicEligibilityWhere(filters: PublicGuideServiceListQuery, serviceId?
   }
   if (filters.attractionId) {
     conditions.push(Prisma.sql`service."attraction_id" = ${filters.attractionId}::uuid`);
+  }
+  if (filters.categoryId) {
+    conditions.push(
+      Prisma.sql`service."attraction_id" IS NOT NULL AND category."id" = ${filters.categoryId}::uuid AND category."is_active" = TRUE`,
+    );
+  }
+  if (filters.guideId) {
+    conditions.push(Prisma.sql`service."guide_user_id" = ${filters.guideId}::uuid`);
   }
 
   return Prisma.sql`WHERE ${Prisma.join(conditions, " AND ")}`;

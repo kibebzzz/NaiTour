@@ -4,10 +4,12 @@ import {
   fetchPublicGuideService,
   fetchPublicGuideServices,
   formatPublicServicePrice,
+  parsePublicGuideServiceFilters,
   PublicGuideServiceApiError,
   type PublicGuideService,
   type PublicGuideServiceFilters,
 } from "../api/public-guide-services.ts";
+import { fetchCategories, type Category } from "../api/tourism.ts";
 import {
   createTouristRequest,
   TouristGuideRequestApiError,
@@ -26,20 +28,6 @@ type Props = {
 };
 
 type ServiceFilters = Omit<PublicGuideServiceFilters, "page" | "pageSize">;
-
-function readFilters(search: string): PublicGuideServiceFilters {
-  const params = new URLSearchParams(search);
-  const sort = params.get("sort");
-  return {
-    q: params.get("q") ?? undefined,
-    language: params.get("language") ?? undefined,
-    serviceArea: params.get("serviceArea") ?? undefined,
-    attraction: params.get("attraction") ?? undefined,
-    sort: sort === "price-asc" || sort === "price-desc" || sort === "duration-asc" ? sort : "title",
-    page: Number(params.get("page") || 1),
-    pageSize: 12,
-  };
-}
 
 function navigateLink(
   event: React.MouseEvent<HTMLAnchorElement>,
@@ -194,25 +182,63 @@ function ServiceError({ message, retry }: { message: string; retry: () => void }
 }
 
 function GuideServiceListPage({ onNavigate, search = "" }: Props) {
-  const initialFilters = readFilters(search);
+  const initialFilters = parsePublicGuideServiceFilters(search);
   const [filters, setFilters] = useState<PublicGuideServiceFilters>(initialFilters);
   const [draft, setDraft] = useState<ServiceFilters>({
     q: initialFilters.q,
     language: initialFilters.language,
     serviceArea: initialFilters.serviceArea,
     attraction: initialFilters.attraction,
+    attractionId: initialFilters.attractionId,
+    categoryId: initialFilters.categoryId,
+    guideId: initialFilters.guideId,
     sort: initialFilters.sort,
   });
   const [services, setServices] = useState<PublicGuideService[]>([]);
   const [pagination, setPagination] = useState({
-    page: 1,
-    pageSize: 12,
+    page: initialFilters.page ?? 1,
+    pageSize: initialFilters.pageSize ?? 12,
     totalItems: 0,
     totalPages: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [categoriesLoading, setCategoriesLoading] = useState(true);
+  const [categoriesError, setCategoriesError] = useState("");
+  const [categoriesRetry, setCategoriesRetry] = useState(0);
+
+  useEffect(() => {
+    const next = parsePublicGuideServiceFilters(search);
+    setFilters(next);
+    setDraft({
+      q: next.q,
+      language: next.language,
+      serviceArea: next.serviceArea,
+      attraction: next.attraction,
+      attractionId: next.attractionId,
+      categoryId: next.categoryId,
+      guideId: next.guideId,
+      sort: next.sort,
+    });
+  }, [search]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setCategoriesLoading(true);
+    setCategoriesError("");
+    fetchCategories(controller.signal)
+      .then(setCategories)
+      .catch((cause: unknown) => {
+        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        setCategoriesError("Categories could not be loaded. Other service filters still work.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCategoriesLoading(false);
+      });
+    return () => controller.abort();
+  }, [categoriesRetry]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -237,16 +263,44 @@ function GuideServiceListPage({ onNavigate, search = "" }: Props) {
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const params = buildPublicGuideServiceQuery({ ...draft, page: 1, pageSize: 12 });
+    const params = buildPublicGuideServiceQuery({
+      ...draft,
+      page: 1,
+      pageSize: filters.pageSize ?? 12,
+    });
     onNavigate(`/services?${params.toString()}`);
-    setFilters({ ...draft, page: 1, pageSize: 12 });
+    setFilters({ ...draft, page: 1, pageSize: filters.pageSize ?? 12 });
   }
 
   function changePage(page: number) {
-    const next = { ...filters, page, pageSize: 12 };
+    const next = { ...filters, page, pageSize: filters.pageSize ?? 12 };
     const params = buildPublicGuideServiceQuery(next);
     onNavigate(`/services?${params.toString()}`);
     setFilters(next);
+  }
+
+  function clearFilters() {
+    const next: ServiceFilters = {
+      ...(filters.attractionId ? { attractionId: filters.attractionId } : {}),
+      ...(filters.guideId ? { guideId: filters.guideId } : {}),
+      sort: "title",
+    };
+    const params = buildPublicGuideServiceQuery({
+      ...next,
+      page: 1,
+      pageSize: filters.pageSize ?? 12,
+    });
+    onNavigate(next.attractionId || next.guideId ? `/services?${params.toString()}` : "/services");
+    setDraft(next);
+    setFilters({ ...next, page: 1, pageSize: 12 });
+  }
+
+  function clearContextFilters() {
+    const next: ServiceFilters = { ...draft, attractionId: undefined, guideId: undefined };
+    const params = buildPublicGuideServiceQuery({ ...next, page: 1, pageSize: 12 });
+    onNavigate(`/services?${params.toString()}`);
+    setDraft(next);
+    setFilters({ ...next, page: 1, pageSize: 12 });
   }
 
   return (
@@ -269,6 +323,14 @@ function GuideServiceListPage({ onNavigate, search = "" }: Props) {
         className="mt-7 grid gap-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-6"
         onSubmit={applyFilters}
       >
+        {(filters.attractionId || filters.guideId) && (
+          <p className="rounded-xl bg-teal-50 px-4 py-3 text-sm text-teal-950 sm:col-span-2 lg:col-span-6">
+            {filters.attractionId && "Showing services linked to the selected attraction."}
+            {filters.attractionId && filters.guideId && " "}
+            {filters.guideId && "Showing services offered by the selected guide."} Clear Filters
+            keeps this context. Use the separate action to remove it.
+          </p>
+        )}
         <label className="lg:col-span-2">
           <span className="mb-1.5 block text-sm font-semibold text-stone-800">Search services</span>
           <input
@@ -313,6 +375,39 @@ function GuideServiceListPage({ onNavigate, search = "" }: Props) {
             value={draft.attraction ?? ""}
           />
         </label>
+        <label>
+          <span className="mb-1.5 block text-sm font-semibold text-stone-800">Category</span>
+          <select
+            className="w-full rounded-xl border border-stone-300 bg-white px-3.5 py-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+            disabled={categoriesLoading || Boolean(categoriesError)}
+            onChange={(event) =>
+              setDraft((value) => ({ ...value, categoryId: event.target.value || undefined }))
+            }
+            value={draft.categoryId ?? ""}
+          >
+            <option value="">All categories</option>
+            {categories.map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </select>
+          {categoriesLoading && (
+            <span className="mt-1 block text-xs text-stone-500">Loading categories…</span>
+          )}
+          {categoriesError && (
+            <span className="mt-1 block text-xs text-amber-800" role="status">
+              {categoriesError}{" "}
+              <button
+                className="underline"
+                onClick={() => setCategoriesRetry((value) => value + 1)}
+                type="button"
+              >
+                Retry
+              </button>
+            </span>
+          )}
+        </label>
         <label className="sm:col-span-2 lg:col-span-2">
           <span className="mb-1.5 block text-sm font-semibold text-stone-800">Sort results</span>
           <select
@@ -331,7 +426,7 @@ function GuideServiceListPage({ onNavigate, search = "" }: Props) {
             <option value="duration-asc">Duration: short to long</option>
           </select>
         </label>
-        <div className="flex items-end gap-3 sm:col-span-2 lg:col-span-4">
+        <div className="flex flex-wrap items-end gap-3 sm:col-span-2 lg:col-span-6">
           <button
             className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
             type="submit"
@@ -340,15 +435,20 @@ function GuideServiceListPage({ onNavigate, search = "" }: Props) {
           </button>
           <button
             className="rounded-xl border border-stone-300 px-5 py-3 font-semibold text-stone-800 transition hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
-            onClick={() => {
-              setDraft({ sort: "title" });
-              onNavigate("/services");
-              setFilters({ page: 1, pageSize: 12, sort: "title" });
-            }}
+            onClick={clearFilters}
             type="button"
           >
-            Clear
+            Clear filters
           </button>
+          {(filters.attractionId || filters.guideId) && (
+            <button
+              className="rounded-xl border border-stone-300 px-5 py-3 font-semibold text-stone-800 transition hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+              onClick={clearContextFilters}
+              type="button"
+            >
+              Clear attraction/guide context
+            </button>
+          )}
         </div>
       </form>
 

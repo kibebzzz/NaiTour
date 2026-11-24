@@ -83,12 +83,18 @@ async function createCategory(active = true) {
   return category;
 }
 
-async function createAttraction(categoryId: string, status: "PUBLISHED" | "DRAFT" = "PUBLISHED") {
+async function createAttraction(
+  categoryId: string,
+  status: "PUBLISHED" | "DRAFT" = "PUBLISHED",
+  location: { locationName?: string; address?: string } = {},
+) {
   const attraction = await prisma.attraction.create({
     data: {
       slug: `public-service-${randomUUID()}`,
       name: `Synthetic public venue ${randomUUID().slice(0, 6)}`,
       description: "Synthetic attraction used only for isolated integration tests.",
+      ...(location.locationName !== undefined ? { locationName: location.locationName } : {}),
+      ...(location.address !== undefined ? { address: location.address } : {}),
       categoryId,
       status,
       publishedAt: status === "PUBLISHED" ? new Date() : null,
@@ -307,6 +313,106 @@ describe("public guide service discovery", () => {
     expect(filtered.body.services).toHaveLength(1);
     expect(filtered.body.services[0].id).toBe(first.id);
     expect(invalidFilter.body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  it("filters by an active attraction category and matches service area or linked venue location", async () => {
+    const guide = await createGuide();
+    const museumCategory = await createCategory();
+    const gardenCategory = await createCategory();
+    const inactiveCategory = await createCategory(false);
+    const museum = await createAttraction(museumCategory.id, "PUBLISHED", {
+      locationName: "Museum Hill",
+      address: "Museum Hill Road, Nairobi",
+    });
+    const garden = await createAttraction(gardenCategory.id, "PUBLISHED", {
+      locationName: "Karura Forest",
+      address: "Limuru Road, Nairobi",
+    });
+    const inactiveVenue = await createAttraction(inactiveCategory.id, "PUBLISHED", {
+      locationName: "Inactive test venue",
+    });
+    const museumService = await createService(guide, {
+      title: "Museum-linked synthetic experience",
+      serviceArea: null,
+      attractionId: museum.id,
+    });
+    const gardenService = await createService(guide, {
+      title: "Garden-linked synthetic experience",
+      serviceArea: null,
+      attractionId: garden.id,
+    });
+    const standalone = await createService(guide, {
+      title: "Standalone synthetic experience",
+      serviceArea: "Nairobi CBD",
+      attractionId: null,
+    });
+    const standaloneAreaMatch = await createService(guide, {
+      title: "Standalone area-matched synthetic experience",
+      serviceArea: "Museum Hill",
+      attractionId: null,
+    });
+    await createService(guide, {
+      title: "Inactive category synthetic experience",
+      attractionId: inactiveVenue.id,
+    });
+
+    const byMuseumCategory = await request(app)
+      .get(`/api/v1/guide-services?categoryId=${museumCategory.id}`)
+      .expect(200);
+    const byGardenCategory = await request(app)
+      .get(`/api/v1/guide-services?categoryId=${gardenCategory.id}`)
+      .expect(200);
+    const byInactiveCategory = await request(app)
+      .get(`/api/v1/guide-services?categoryId=${inactiveCategory.id}`)
+      .expect(200);
+    const byVenueArea = await request(app)
+      .get(`/api/v1/guide-services?serviceArea=Museum%20Hill`)
+      .expect(200);
+    const combined = await request(app)
+      .get(
+        `/api/v1/guide-services?categoryId=${museumCategory.id}&guideId=${guide.id}&attractionId=${museum.id}&serviceArea=Hill`,
+      )
+      .expect(200);
+
+    expect(byMuseumCategory.body.services.map((item: { id: string }) => item.id)).toEqual([
+      museumService.id,
+    ]);
+    expect(byGardenCategory.body.services.map((item: { id: string }) => item.id)).toEqual([
+      gardenService.id,
+    ]);
+    expect(byInactiveCategory.body.services).toEqual([]);
+    expect(byVenueArea.body.services.map((item: { id: string }) => item.id)).toContain(
+      museumService.id,
+    );
+    expect(byVenueArea.body.services.map((item: { id: string }) => item.id)).toContain(
+      standaloneAreaMatch.id,
+    );
+    expect(byVenueArea.body.services.map((item: { id: string }) => item.id)).not.toContain(
+      standalone.id,
+    );
+    expect(combined.body.services.map((item: { id: string }) => item.id)).toEqual([
+      museumService.id,
+    ]);
+  });
+
+  it("filters public experiences to one guide without exposing that guide's ineligible services", async () => {
+    const selectedGuide = await createGuide();
+    const otherGuide = await createGuide();
+    const selected = await createService(selectedGuide, { title: "Selected guide experience" });
+    await createService(selectedGuide, { title: "Selected guide draft", status: "DRAFT" });
+    await createService(otherGuide, { title: "Another guide experience" });
+
+    const response = await request(app)
+      .get(`/api/v1/guide-services?guideId=${selectedGuide.id}&pageSize=3`)
+      .expect(200);
+    const invalidGuideId = await request(app)
+      .get("/api/v1/guide-services?guideId=not-a-uuid")
+      .expect(400);
+
+    expect(response.body.services).toHaveLength(1);
+    expect(response.body.services[0].id).toBe(selected.id);
+    expect(response.body.services[0].guide.id).toBe(selectedGuide.id);
+    expect(invalidGuideId.body.error.code).toBe("VALIDATION_ERROR");
   });
 
   it("hides edited revisions, deactivated accounts and unavailable detail IDs behind generic 404s", async () => {

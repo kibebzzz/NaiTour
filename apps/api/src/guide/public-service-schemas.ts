@@ -18,6 +18,8 @@ export const publicGuideServiceListQuerySchema = z
     serviceArea: boundedText.optional(),
     attraction: boundedText.optional(),
     attractionId: z.uuid().optional(),
+    categoryId: z.uuid().optional(),
+    guideId: z.uuid().optional(),
     sort: z.enum(publicGuideServiceSorts).default("title"),
   })
   .strict();

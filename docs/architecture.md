@@ -339,3 +339,39 @@ The Phase 5E.2 web client adds a tourist request form on public service details,
 application. These pages use the existing authenticated session client and participant-scoped API;
 they do not add booking, payment, or live availability behavior. Contact is rendered only when the
 relevant API response includes it under the guide's current sharing policy.
+
+## Phase 6.1 contextual guide discovery
+
+Attraction detail pages use the public guide-service endpoint's exact `attractionId` filter to show a
+small preview of eligible published services. Public verified-guide profiles use the same endpoint
+with a bounded `guideId` filter. The public list API applies the existing account, verification,
+service-revision, attraction-publication, and active-category checks to both filters; no schema
+change is required. Each preview links to the service detail, public guide profile, and any eligible
+associated attraction. The services page restores these contextual filters from its URL so direct
+links, refresh, and browser history retain the selected context. Inquiry creation and participant
+request workspaces continue to use their existing role and ownership checks; requests remain
+inquiries rather than bookings.
+
+## Phase 6.2 published guide-service discovery
+
+The public guide-service list supports a validated `categoryId` UUID filter. It returns only
+eligible published services linked to attractions in that active category; standalone services do
+not match. The existing `serviceArea` text filter also checks a linked attraction's stored
+`locationName` and address, without geocoding or inferring proximity. Search remains bounded,
+case-insensitive, and parameterized in PostgreSQL. Service filters and pagination are represented
+in the `/services` query string so direct links and browser history restore the displayed results.
+Clearing ordinary filters preserves attraction and guide context unless the visitor explicitly
+clears that context. Attraction detail back navigation returns to the in-app attraction browse view,
+including when the detail page was opened directly.
+
+## Phase 6.3 unified tourist discovery
+
+The homepage offers direct paths to attractions, activities, verified public guides, and published
+guide services, alongside a shared search page. `/search` composes the existing public attraction,
+activity, guide, and guide-service list APIs; it does not add a combined backend endpoint or change
+their eligibility rules. Each result group loads independently and is capped at three preview items,
+with its own loading, empty, error, and retry state. View-all links carry the applicable text and
+category context to the existing full-list pages. A selected category filters attractions,
+activities, and linked services; guide profiles continue to match the text query because categories
+do not apply to profiles. Browser navigation continues through the app's existing URL/history
+router, and public discovery remains available without signing in.

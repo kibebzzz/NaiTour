@@ -1,12 +1,28 @@
 import { useEffect, useState, type FormEvent } from "react";
+import PublicGuideServicePreview from "../components/PublicGuideServicePreview.tsx";
 import {
+  buildPublicGuideQuery,
   fetchPublicGuide,
   fetchPublicGuides,
   type PublicGuide,
   type PublicGuideFilters,
 } from "../api/guides.ts";
 
-type Props = { onNavigate: (path: string) => void; guideId?: string };
+type Props = { onNavigate: (path: string) => void; guideId?: string; search?: string };
+
+function parseGuideFilters(search: string): PublicGuideFilters {
+  const params = new URLSearchParams(search);
+  const page = Number(params.get("page") ?? 1);
+  const pageSize = Number(params.get("pageSize") ?? 12);
+  return {
+    q: params.get("q")?.slice(0, 100) || undefined,
+    language: params.get("language")?.slice(0, 80) || undefined,
+    specialization: params.get("specialization")?.slice(0, 80) || undefined,
+    serviceArea: params.get("serviceArea")?.slice(0, 80) || undefined,
+    page: Number.isSafeInteger(page) && page >= 1 && page <= 100_000 ? page : 1,
+    pageSize: Number.isSafeInteger(pageSize) && pageSize >= 1 && pageSize <= 50 ? pageSize : 12,
+  };
+}
 
 function initials(name: string) {
   return name
@@ -90,9 +106,15 @@ function GuideCard({ guide, onNavigate }: { guide: PublicGuide; onNavigate: Prop
   );
 }
 
-function GuideListPage({ onNavigate }: Props) {
-  const [draft, setDraft] = useState({ q: "", language: "", specialization: "", serviceArea: "" });
-  const [filters, setFilters] = useState<PublicGuideFilters>({ page: 1, pageSize: 12 });
+function GuideListPage({ onNavigate, search = "" }: Props) {
+  const initialFilters = parseGuideFilters(search);
+  const [draft, setDraft] = useState({
+    q: initialFilters.q ?? "",
+    language: initialFilters.language ?? "",
+    specialization: initialFilters.specialization ?? "",
+    serviceArea: initialFilters.serviceArea ?? "",
+  });
+  const [filters, setFilters] = useState<PublicGuideFilters>(initialFilters);
   const [guides, setGuides] = useState<PublicGuide[]>([]);
   const [pagination, setPagination] = useState({
     page: 1,
@@ -105,10 +127,24 @@ function GuideListPage({ onNavigate }: Props) {
   const [retry, setRetry] = useState(0);
 
   useEffect(() => {
+    const next = parseGuideFilters(search);
+    setFilters(next);
+    setDraft({
+      q: next.q ?? "",
+      language: next.language ?? "",
+      specialization: next.specialization ?? "",
+      serviceArea: next.serviceArea ?? "",
+    });
+  }, [search]);
+
+  useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
     setError("");
-    fetchPublicGuides({ ...filters, page: filters.page ?? 1, pageSize: 12 }, controller.signal)
+    fetchPublicGuides(
+      { ...filters, page: filters.page ?? 1, pageSize: filters.pageSize ?? 12 },
+      controller.signal,
+    )
       .then((result) => {
         if (controller.signal.aborted) return;
         setGuides(result.guides);
@@ -126,7 +162,17 @@ function GuideListPage({ onNavigate }: Props) {
 
   function submitSearch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setFilters({ ...draft, page: 1, pageSize: 12 });
+    const next = { ...draft, page: 1, pageSize: 12 };
+    const params = buildPublicGuideQuery(next);
+    onNavigate(`/guides?${params.toString()}`);
+    setFilters(next);
+  }
+
+  function changePage(page: number) {
+    const next = { ...filters, page, pageSize: filters.pageSize ?? 12 };
+    const params = buildPublicGuideQuery(next);
+    onNavigate(`/guides?${params.toString()}`);
+    setFilters(next);
   }
 
   return (
@@ -230,7 +276,7 @@ function GuideListPage({ onNavigate }: Props) {
                 <button
                   className="rounded-lg border border-stone-300 px-4 py-2 font-semibold disabled:opacity-50"
                   disabled={pagination.page <= 1}
-                  onClick={() => setFilters({ ...filters, page: pagination.page - 1 })}
+                  onClick={() => changePage(pagination.page - 1)}
                   type="button"
                 >
                   Previous
@@ -241,7 +287,7 @@ function GuideListPage({ onNavigate }: Props) {
                 <button
                   className="rounded-lg border border-stone-300 px-4 py-2 font-semibold disabled:opacity-50"
                   disabled={pagination.page >= pagination.totalPages}
-                  onClick={() => setFilters({ ...filters, page: pagination.page + 1 })}
+                  onClick={() => changePage(pagination.page + 1)}
                   type="button"
                 >
                   Next
@@ -418,14 +464,22 @@ function GuideDetailPage({
             </section>
           )}
       </article>
+      <PublicGuideServicePreview
+        heading="Experiences offered by this guide"
+        filters={{ guideId: guide.id }}
+        viewAllHref={`/services?guideId=${encodeURIComponent(guide.id)}`}
+        viewAllLabel="View all this guide’s experiences"
+        emptyMessage="This guide has no currently published experiences to display. You can still explore other verified guides and services."
+        onNavigate={onNavigate}
+      />
     </main>
   );
 }
 
-export default function GuideDiscoveryPage({ onNavigate, guideId }: Props) {
+export default function GuideDiscoveryPage({ onNavigate, guideId, search = "" }: Props) {
   return guideId ? (
     <GuideDetailPage guideId={guideId} onNavigate={onNavigate} />
   ) : (
-    <GuideListPage onNavigate={onNavigate} />
+    <GuideListPage onNavigate={onNavigate} search={search} />
   );
 }

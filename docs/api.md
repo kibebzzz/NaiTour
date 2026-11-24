@@ -18,6 +18,15 @@ management under `/api/v1`.
 
 ## Implemented endpoints
 
+The public discovery UI also provides a unified `/search?q=...&category=...` page. It composes the
+existing attraction and activity list endpoints, `GET /api/v1/guides`, and
+`GET /api/v1/guide-services`. It makes bounded requests for up to three preview results per group,
+then links to the existing full-list routes. A category slug is applied to attractions and
+activities and resolved to the existing `categoryId` service filter; verified guide profiles are
+searched by text because they are not category records. This is frontend composition only and does
+not add or alter an API contract. Each result group reports loading, empty, error, and retry states
+independently.
+
 | Method | Path                                                             | Purpose                                                 |
 | ------ | ---------------------------------------------------------------- | ------------------------------------------------------- |
 | GET    | `/health`                                                        | Liveness check for the API process                      |
@@ -292,8 +301,15 @@ Phase 5D.4 sections below.
 ### Phase 5D.4 public service discovery
 
 `GET /api/v1/guide-services` accepts bounded `page` (1–10,000), `pageSize` (1–50, default 12),
-`q`, `language`, `serviceArea`, `attraction`, `attractionId`, and `sort` (`title`, `price-asc`,
-`price-desc`, or `duration-asc`). Unknown filters and invalid values return `400 VALIDATION_ERROR`.
+`q`, `language`, `serviceArea`, `attraction`, `attractionId`, `categoryId`, `guideId`, and `sort` (`title`,
+`price-asc`, `price-desc`, or `duration-asc`). `attractionId` and `guideId` are UUID filters for an
+exact attraction or public guide profile. They do not bypass the normal service, guide, revision,
+attraction-publication, or category-activity eligibility checks. Unknown filters and invalid values
+return `400 VALIDATION_ERROR`.
+`categoryId` is an active category UUID filter and matches only services linked to a published
+attraction in that category; standalone services do not match it. `serviceArea` matches the guide
+service's stated area or, for linked services, the attraction's stored location name or address
+(case-insensitively). These are text matches only and do not imply distance or guide proximity.
 Search and filters are parameterized and applied in PostgreSQL. `GET
 /api/v1/guide-services/:serviceId` returns `{ "service": ... }`; the list returns `services` and
 pagination metadata. Both routes set `Cache-Control: no-store` and `Pragma: no-cache`. A missing,

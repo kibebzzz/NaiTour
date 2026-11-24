@@ -780,9 +780,9 @@ function App() {
           ) : path === "/activities" ? (
             <BrowsePage kind="activities" onNavigate={navigate} />
           ) : path === "/search" ? (
-            <SearchPage onNavigate={navigate} />
+            <SearchPage onNavigate={navigate} search={search} />
           ) : path === "/guides" ? (
-            <GuideDiscoveryPage onNavigate={navigate} />
+            <GuideDiscoveryPage onNavigate={navigate} search={search} />
           ) : guideDetailMatch ? (
             <GuideDiscoveryPage guideId={guideDetailMatch[1]} onNavigate={navigate} />
           ) : path === "/services" ? (

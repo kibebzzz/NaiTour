@@ -6,6 +6,7 @@ import {
   useState,
   type ComponentProps,
   type FormEvent,
+  type ReactNode,
 } from "react";
 import {
   fetchCategories,
@@ -19,6 +20,13 @@ import {
 } from "../api/tourism.ts";
 import { ContentCard, EmptyState, ErrorState, LoadingState } from "../components/ContentCard.tsx";
 import { MapComponentBoundary } from "../components/MapComponentBoundary.tsx";
+import PublicGuideServicePreview from "../components/PublicGuideServicePreview.tsx";
+import { fetchPublicGuides, type PublicGuide } from "../api/guides.ts";
+import {
+  fetchPublicGuideServices,
+  formatPublicServicePrice,
+  type PublicGuideService,
+} from "../api/public-guide-services.ts";
 
 const LazyLeafletMap = lazy(() => import("../components/LeafletMap.tsx"));
 
@@ -147,7 +155,7 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
               role="search"
             >
               <label className="sr-only" htmlFor="home-search">
-                Search attractions and activities
+                Search attractions, activities, guides and services
               </label>
               <input
                 className="min-w-0 flex-1 rounded-xl px-4 py-3 text-stone-900 outline-none placeholder:text-stone-400 focus:ring-2 focus:ring-teal-700"
@@ -163,7 +171,10 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
                 Search Nairobi
               </button>
             </form>
-            <div className="naitour-hero-item mt-5 flex flex-wrap gap-3">
+            <nav
+              aria-label="Start exploring NaiTour"
+              className="naitour-hero-item mt-5 flex flex-wrap gap-3"
+            >
               <button
                 className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
                 onClick={() => onNavigate("/attractions")}
@@ -178,7 +189,21 @@ export function DiscoveryHome({ onNavigate }: DiscoveryProps) {
               >
                 Explore activities <span aria-hidden="true">→</span>
               </button>
-            </div>
+              <button
+                className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
+                onClick={() => onNavigate("/guides")}
+                type="button"
+              >
+                Meet verified guides
+              </button>
+              <button
+                className="rounded-full border border-white/30 px-4 py-2 text-sm font-semibold text-white transition hover:bg-white/10"
+                onClick={() => onNavigate("/services")}
+                type="button"
+              >
+                Guided experiences
+              </button>
+            </nav>
           </div>
           <div className="naitour-hero-panel hidden min-h-[300px] items-end rounded-[2rem] border border-white/20 bg-[linear-gradient(145deg,rgba(13,148,136,.55),rgba(15,23,42,.75)),radial-gradient(ellipse_at_70%_25%,rgba(253,230,138,.55),transparent_35%)] p-8 lg:flex">
             <div className="max-w-xs rounded-2xl border border-white/15 bg-stone-950/25 p-5 backdrop-blur-sm">
@@ -621,71 +646,374 @@ function Pagination({
   );
 }
 
-export function SearchPage({ onNavigate }: DiscoveryProps) {
-  const query = new URLSearchParams(window.location.search).get("q") ?? "";
-  const category = new URLSearchParams(window.location.search).get("category") ?? "";
-  const result = useResource(async (signal) => {
-    const [attractions, activities] = await Promise.all([
+export function SearchPage({ onNavigate, search = "" }: DiscoveryProps & { search?: string }) {
+  const searchParams = new URLSearchParams(search || window.location.search);
+  const query = searchParams.get("q")?.trim().slice(0, 100) ?? "";
+  const category = searchParams.get("category")?.trim() ?? "";
+  const [queryDraft, setQueryDraft] = useState(query);
+
+  useEffect(() => setQueryDraft(query), [query]);
+
+  const categoryLookup = useResource(
+    (signal) => (category ? fetchCategories(signal) : Promise.resolve([])),
+    "search-category:" + category,
+  );
+  const serviceCategoryId = categoryLookup.value?.find((item) => item.slug === category)?.id;
+  const attractions = useResource(
+    (signal) =>
       fetchContent(
         "attractions",
-        { q: query || undefined, category: category || undefined, page: 1, pageSize: 6 },
+        { q: query || undefined, category: category || undefined, page: 1, pageSize: 3 },
         signal,
       ),
+    "search:attractions:" + query + ":" + category,
+  );
+  const activities = useResource(
+    (signal) =>
       fetchContent(
         "activities",
-        { q: query || undefined, category: category || undefined, page: 1, pageSize: 6 },
+        { q: query || undefined, category: category || undefined, page: 1, pageSize: 3 },
         signal,
       ),
-    ]);
-    return { attractions: attractions.items, activities: activities.items };
-  }, `search:${query}:${category}`);
+    "search:activities:" + query + ":" + category,
+  );
+  const guides = useResource(
+    (signal) => fetchPublicGuides({ q: query || undefined, page: 1, pageSize: 3 }, signal),
+    "search:guides:" + query,
+  );
+  const services = useResource(
+    (signal) => {
+      if (category && categoryLookup.loading) {
+        return Promise.resolve({
+          services: [],
+          pagination: { page: 1, pageSize: 3, totalItems: 0, totalPages: 0 },
+        });
+      }
+      if (category && categoryLookup.error) {
+        return Promise.reject(new Error("The selected category could not be confirmed."));
+      }
+      if (category && !serviceCategoryId) {
+        return Promise.resolve({
+          services: [],
+          pagination: { page: 1, pageSize: 3, totalItems: 0, totalPages: 0 },
+        });
+      }
+      return fetchPublicGuideServices(
+        { q: query || undefined, categoryId: serviceCategoryId, page: 1, pageSize: 3 },
+        signal,
+      );
+    },
+    "search:services:" +
+      query +
+      ":" +
+      category +
+      ":" +
+      (serviceCategoryId ?? "unresolved") +
+      ":" +
+      categoryLookup.loading +
+      ":" +
+      categoryLookup.error,
+  );
+
+  function submitSearch(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const params = new URLSearchParams();
+    const nextQuery = queryDraft.trim();
+    if (nextQuery) params.set("q", nextQuery);
+    if (category) params.set("category", category);
+    onNavigate("/search" + (params.size ? "?" + params.toString() : ""));
+  }
+
+  const guideViewAll = "/guides" + (query ? "?q=" + encodeURIComponent(query) : "");
+  const serviceParams = new URLSearchParams();
+  if (query) serviceParams.set("q", query);
+  if (serviceCategoryId) serviceParams.set("categoryId", serviceCategoryId);
+  const serviceViewAll =
+    category && !serviceCategoryId
+      ? undefined
+      : "/services" + (serviceParams.size ? "?" + serviceParams.toString() : "");
 
   return (
-    <main className="mx-auto max-w-7xl space-y-12 px-5 py-10 sm:px-8 sm:py-14 lg:px-10">
+    <main className="mx-auto max-w-7xl space-y-10 px-5 py-10 sm:px-8 sm:py-14 lg:px-10">
       <header className="rounded-3xl bg-teal-900 px-6 py-9 text-white sm:px-10">
         <p className="text-xs font-bold uppercase tracking-[0.22em] text-amber-200">
           Search NaiTour
         </p>
         <h1 className="mt-3 text-3xl font-bold sm:text-4xl">
-          {query ? `Results for “${query}”` : category ? "Explore a category" : "Explore Nairobi"}
+          {query
+            ? "Results for “" + query + "”"
+            : category
+              ? "Explore a category"
+              : "Explore Nairobi"}
         </h1>
-        <p className="mt-3 text-teal-50">Searches published attractions and activities.</p>
+        <p className="mt-3 text-teal-50">
+          Search published places and experiences, and currently verified public guide profiles.
+        </p>
+        {category && (
+          <p className="mt-2 text-sm text-teal-100">
+            Category filters apply to attractions, activities and linked guide experiences. Guide
+            profile results use the search text.
+          </p>
+        )}
       </header>
-      {result.loading ? (
-        <LoadingState />
-      ) : result.error ? (
-        <ErrorState message={result.error} onRetry={result.retry} />
-      ) : (
-        <>
-          <SearchResultsSection
-            kind="attractions"
-            items={result.value?.attractions ?? []}
-            query={query}
-            category={category}
-            onNavigate={onNavigate}
-          />
-          <SearchResultsSection
-            kind="activities"
-            items={result.value?.activities ?? []}
-            query={query}
-            category={category}
-            onNavigate={onNavigate}
-          />
-        </>
-      )}
+
+      <form
+        className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:flex-row"
+        onSubmit={submitSearch}
+        role="search"
+        aria-label="Search all NaiTour discoveries"
+      >
+        <label className="sr-only" htmlFor="unified-search-query">
+          Search attractions, activities, guides and services
+        </label>
+        <input
+          className="min-w-0 flex-1 rounded-xl border border-stone-300 px-4 py-3 text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+          id="unified-search-query"
+          maxLength={100}
+          onChange={(event) => setQueryDraft(event.target.value)}
+          placeholder="Search places, experiences or local knowledge"
+          value={queryDraft}
+        />
+        <button
+          className="rounded-xl bg-teal-800 px-6 py-3 font-semibold text-white transition hover:bg-teal-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+          type="submit"
+        >
+          Search all
+        </button>
+      </form>
+
+      <div className="space-y-10">
+        <SearchResultsSection
+          kind="attractions"
+          items={attractions.value?.items ?? []}
+          loading={attractions.loading}
+          error={attractions.error}
+          retry={attractions.retry}
+          query={query}
+          category={category}
+          onNavigate={onNavigate}
+        />
+        <SearchResultsSection
+          kind="activities"
+          items={activities.value?.items ?? []}
+          loading={activities.loading}
+          error={activities.error}
+          retry={activities.retry}
+          query={query}
+          category={category}
+          onNavigate={onNavigate}
+        />
+        <PublicSearchResultsSection
+          id="verified-guide-results"
+          title="Verified guides matching your search"
+          eyebrow="Verified guides"
+          items={guides.value?.guides ?? []}
+          loading={guides.loading}
+          error={guides.error}
+          onRetry={guides.retry}
+          viewAllPath={guideViewAll}
+          onNavigate={onNavigate}
+          emptyMessage="Try another search, or browse all currently verified public guide profiles."
+          renderItem={(guide) => <SearchGuideCard guide={guide} onNavigate={onNavigate} />}
+        />
+        <PublicSearchResultsSection
+          id="published-service-results"
+          title="Guided experiences matching your search"
+          eyebrow="Published guided experiences"
+          items={services.value?.services ?? []}
+          loading={services.loading || Boolean(category && categoryLookup.loading)}
+          error={services.error || categoryLookup.error}
+          onRetry={category && categoryLookup.error ? categoryLookup.retry : services.retry}
+          viewAllPath={serviceViewAll}
+          onNavigate={onNavigate}
+          emptyMessage="Try another search, or browse all currently published guide experiences."
+          renderItem={(service) => <SearchServiceCard service={service} onNavigate={onNavigate} />}
+        />
+      </div>
     </main>
+  );
+}
+
+function PublicSearchResultsSection<T>({
+  id,
+  title,
+  eyebrow,
+  items,
+  loading,
+  error,
+  onRetry,
+  viewAllPath,
+  onNavigate,
+  emptyMessage,
+  renderItem,
+}: {
+  id: string;
+  title: string;
+  eyebrow: string;
+  items: T[];
+  loading: boolean;
+  error: string;
+  onRetry: () => void;
+  viewAllPath?: string;
+  onNavigate: (path: string) => void;
+  emptyMessage: string;
+  renderItem: (item: T) => ReactNode;
+}) {
+  return (
+    <section aria-labelledby={id} aria-live="polite">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-700">{eyebrow}</p>
+          <h2 className="mt-2 text-2xl font-bold text-stone-900" id={id}>
+            {title}
+          </h2>
+        </div>
+        {viewAllPath && (
+          <button
+            className="rounded-lg px-2 py-1 text-sm font-semibold text-teal-800 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+            onClick={() => onNavigate(viewAllPath)}
+            type="button"
+          >
+            View all
+          </button>
+        )}
+      </div>
+      {loading ? (
+        <LoadingState />
+      ) : error ? (
+        <ErrorState message={error} onRetry={onRetry} />
+      ) : items.length ? (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{items.map(renderItem)}</div>
+      ) : (
+        <EmptyState title="No matching results" message={emptyMessage} />
+      )}
+    </section>
+  );
+}
+
+function SearchGuideCard({
+  guide,
+  onNavigate,
+}: {
+  guide: PublicGuide;
+  onNavigate: (path: string) => void;
+}) {
+  const [photoFailed, setPhotoFailed] = useState(false);
+  const initials = guide.displayName
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part[0]?.toLocaleUpperCase("en") ?? "")
+    .join("");
+  return (
+    <article className="naitour-content-card rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+      <div className="flex items-center gap-3">
+        {guide.profilePhotoUrl && !photoFailed ? (
+          <img
+            alt={guide.displayName + " approved profile photograph"}
+            className="h-14 w-14 rounded-full object-cover ring-2 ring-teal-100"
+            loading="lazy"
+            onError={() => setPhotoFailed(true)}
+            src={guide.profilePhotoUrl}
+          />
+        ) : (
+          <span
+            aria-label={guide.displayName + " profile photograph unavailable"}
+            className="grid h-14 w-14 place-items-center rounded-full bg-teal-100 font-bold text-teal-900"
+            role="img"
+          >
+            {initials}
+          </span>
+        )}
+        <div className="min-w-0">
+          <h3 className="truncate text-lg font-bold text-stone-900">{guide.displayName}</h3>
+          <p className="text-sm font-semibold text-teal-800">Verified guide</p>
+        </div>
+      </div>
+      <p className="mt-3 line-clamp-2 text-sm text-stone-600">
+        {guide.guidingSpecializations.slice(0, 3).join(" · ") || "Nairobi guide profile"}
+      </p>
+      <button
+        className="mt-4 rounded-lg border border-teal-800 px-3 py-2 text-sm font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+        onClick={() => onNavigate("/guides/" + encodeURIComponent(guide.id))}
+        type="button"
+      >
+        View guide profile
+      </button>
+    </article>
+  );
+}
+
+function SearchServiceCard({
+  service,
+  onNavigate,
+}: {
+  service: PublicGuideService;
+  onNavigate: (path: string) => void;
+}) {
+  return (
+    <article className="naitour-content-card rounded-2xl border border-stone-200 bg-white p-5 shadow-sm">
+      <p className="text-xs font-bold uppercase tracking-wide text-teal-800">
+        Published guide experience
+      </p>
+      <h3 className="mt-2 text-lg font-bold text-stone-900">{service.title}</h3>
+      <p className="mt-2 line-clamp-2 text-sm text-stone-600">{service.description}</p>
+      <p className="mt-3 text-sm font-semibold text-teal-900">
+        {formatPublicServicePrice(service.price)}
+      </p>
+      <p className="mt-1 text-sm text-stone-600">
+        {service.guide.displayName}
+        {service.serviceArea ? " · " + service.serviceArea : ""}
+        {service.durationMinutes ? " · " + service.durationMinutes + " min" : ""}
+      </p>
+      {service.attraction && (
+        <p className="mt-1 text-sm text-stone-600">At {service.attraction.name}</p>
+      )}
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          className="rounded-lg border border-teal-800 px-3 py-2 text-sm font-semibold text-teal-900 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+          onClick={() => onNavigate("/services/" + encodeURIComponent(service.id))}
+          type="button"
+        >
+          View experience
+        </button>
+        <button
+          className="rounded-lg px-3 py-2 text-sm font-semibold text-teal-900 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+          onClick={() => onNavigate("/guides/" + encodeURIComponent(service.guide.id))}
+          type="button"
+        >
+          View guide
+        </button>
+        {service.attraction && (
+          <button
+            className="rounded-lg px-3 py-2 text-sm font-semibold text-teal-900 underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+            onClick={() =>
+              onNavigate("/attractions/" + encodeURIComponent(service.attraction!.slug))
+            }
+            type="button"
+          >
+            View attraction
+          </button>
+        )}
+      </div>
+    </article>
   );
 }
 
 function SearchResultsSection({
   kind,
   items,
+  loading,
+  error,
+  retry,
   query,
   category,
   onNavigate,
 }: {
   kind: ContentKind;
   items: TourismContent[];
+  loading: boolean;
+  error: string;
+  retry: () => void;
   query: string;
   category: string;
   onNavigate: (path: string) => void;
@@ -693,37 +1021,23 @@ function SearchResultsSection({
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (category) params.set("category", category);
+  const path = "/" + kind + (params.size ? "?" + params.toString() : "");
   return (
-    <section>
-      <div className="mb-5 flex items-end justify-between gap-3">
-        <div>
-          <p className="text-xs font-bold uppercase tracking-[0.2em] text-teal-700">
-            {kindLabel(kind)}
-          </p>
-          <h2 className="mt-2 text-2xl font-bold text-stone-900">
-            {kindLabel(kind)} matching your search
-          </h2>
-        </div>
-        <button
-          className="text-sm font-semibold text-teal-800 hover:underline"
-          onClick={() => onNavigate(`/${kind}${params.size ? `?${params}` : ""}`)}
-          type="button"
-        >
-          See all
-        </button>
-      </div>
-      {items.length ? (
-        <ContentGrid items={items} kind={kind} />
-      ) : (
-        <EmptyState
-          title={`No ${kindLabel(kind).toLowerCase()} found`}
-          message="Try another search, or explore all published listings."
-        />
-      )}
-    </section>
+    <PublicSearchResultsSection
+      id={kind + "-search-results"}
+      title={kindLabel(kind) + " matching your search"}
+      eyebrow={kindLabel(kind)}
+      items={items}
+      loading={loading}
+      error={error}
+      onRetry={retry}
+      viewAllPath={path}
+      onNavigate={onNavigate}
+      emptyMessage="Try another search, or explore all published listings."
+      renderItem={(item) => <ContentCard content={item} kind={kind} key={item.id} />}
+    />
   );
 }
-
 export function DetailPage({
   kind,
   slug,
@@ -773,7 +1087,8 @@ export function DetailPage({
     <main className="mx-auto max-w-7xl px-5 py-8 sm:px-8 sm:py-12 lg:px-10">
       <button
         className="mb-6 text-sm font-semibold text-teal-800 hover:underline"
-        onClick={() => window.history.back()}
+        aria-label={`Return to ${kindLabel(kind).toLowerCase()} browse`}
+        onClick={() => onNavigate(`/${kind}`)}
         type="button"
       >
         ← Back
@@ -927,6 +1242,16 @@ export function DetailPage({
             ))}
           </ul>
         </section>
+      ) : null}
+      {kind === "attractions" ? (
+        <PublicGuideServicePreview
+          heading="Guided experiences for this attraction"
+          filters={{ attractionId: content.id }}
+          viewAllHref={`/services?attractionId=${encodeURIComponent(content.id)}`}
+          viewAllLabel="Find guided experiences"
+          emptyMessage="No currently published guide services are linked to this attraction. The attraction remains available to explore on its own."
+          onNavigate={onNavigate}
+        />
       ) : null}
       <div className="mt-6 flex gap-3">
         <button
