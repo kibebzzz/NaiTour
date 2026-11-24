@@ -1,5 +1,6 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
+import { cancelOpenRequestsForGuide } from "./request-service.ts";
 import { guideApplicationSubmissionSchema } from "./application-schemas.ts";
 import {
   canVerifyGuideWithDocuments,
@@ -425,6 +426,7 @@ export async function suspendGuide(
       data: { verificationStatus: "SUSPENDED", verifiedAt: null, verifiedByUserId: null },
     });
     if (updated.count !== 1) conflict();
+    await cancelOpenRequestsForGuide(transaction, guideUserId);
     await transaction.guideVerificationHistory.create({
       data: {
         guideUserId,

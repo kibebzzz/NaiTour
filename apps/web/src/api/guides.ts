@@ -8,6 +8,11 @@ export type PublicGuide = {
   experienceSummary: string | null;
   isVerified: true;
   profilePhotoUrl: string | null;
+  businessContact?: {
+    businessPhone: string | null;
+    whatsappPhone: string | null;
+    whatsappUrl: string | null;
+  } | null;
 };
 
 export type PublicGuideFilters = {
@@ -58,6 +63,28 @@ function parseGuide(value: unknown): PublicGuide | null {
   }
   const expectedPhotoPath = `/api/v1/guides/${encodeURIComponent(value.id)}/profile-photo`;
   const profilePhotoUrl = value.profilePhotoUrl === expectedPhotoPath ? expectedPhotoPath : null;
+  let businessContact: PublicGuide["businessContact"];
+  if (Object.hasOwn(value, "businessContact")) {
+    if (value.businessContact === null) businessContact = null;
+    else if (
+      isRecord(value.businessContact) &&
+      (value.businessContact.businessPhone === null ||
+        (typeof value.businessContact.businessPhone === "string" &&
+          /^\+[1-9]\d{7,14}$/.test(value.businessContact.businessPhone))) &&
+      (value.businessContact.whatsappPhone === null ||
+        (typeof value.businessContact.whatsappPhone === "string" &&
+          /^\+[1-9]\d{7,14}$/.test(value.businessContact.whatsappPhone))) &&
+      (value.businessContact.whatsappUrl === null ||
+        (typeof value.businessContact.whatsappUrl === "string" &&
+          safeWhatsappUrl(value.businessContact.whatsappUrl)))
+    ) {
+      businessContact = {
+        businessPhone: value.businessContact.businessPhone as string | null,
+        whatsappPhone: value.businessContact.whatsappPhone as string | null,
+        whatsappUrl: value.businessContact.whatsappUrl as string | null,
+      };
+    } else return null;
+  }
   return {
     id: value.id,
     displayName: value.displayName,
@@ -68,7 +95,25 @@ function parseGuide(value: unknown): PublicGuide | null {
     experienceSummary: value.experienceSummary,
     isVerified: true,
     profilePhotoUrl,
+    ...(businessContact !== undefined ? { businessContact } : {}),
   };
+}
+
+function safeWhatsappUrl(value: string) {
+  try {
+    const parsed = new URL(value);
+    return (
+      parsed.protocol === "https:" &&
+      parsed.hostname === "wa.me" &&
+      !parsed.username &&
+      !parsed.password &&
+      !parsed.search &&
+      !parsed.hash &&
+      /^\d{8,15}$/.test(parsed.pathname.slice(1))
+    );
+  } catch {
+    return false;
+  }
 }
 
 function parsePagination(value: unknown): PublicGuidePage["pagination"] | null {

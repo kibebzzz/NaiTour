@@ -1,9 +1,12 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { BrowsePage, DetailPage, DiscoveryHome, SearchPage } from "./views/Discovery.tsx";
 import GuideApplicationPage from "./views/GuideApplication.tsx";
+import GuideBusinessContactPage from "./views/GuideBusinessContact.tsx";
 import GuideServicesPage from "./views/GuideServices.tsx";
 import GuideDiscoveryPage from "./views/Guides.tsx";
 import GuideServiceDiscoveryPage from "./views/GuideServiceDiscovery.tsx";
+import TouristRequestsPage from "./views/TouristRequests.tsx";
+import GuideRequestsPage from "./views/GuideRequests.tsx";
 import {
   authenticate,
   getCrossTabSessionStatus,
@@ -22,15 +25,137 @@ const MapDiscovery = lazy(() => import("./views/MapDiscovery.tsx"));
 
 type Role = "TOURIST" | "GUIDE";
 
+const guideDashboardDestinations = [
+  { label: "My Profile", href: "/guide/application" },
+  { label: "Business Contact", href: "/guide/contact" },
+  { label: "My Services", href: "/guide/services" },
+  { label: "Incoming Requests", href: "/guide/requests" },
+] as const;
+
+function guideDestinationIsActive(currentPath: string, href: string) {
+  return currentPath === href || currentPath.startsWith(`${href}/`);
+}
+
+function WorkspaceGate({
+  requiredRole,
+  session,
+  authStatus,
+  crossTabStatus,
+  onNavigate,
+  onRetry,
+  children,
+}: {
+  requiredRole: Role;
+  session: AuthSession | null;
+  authStatus: "restoring" | "ready" | "error";
+  crossTabStatus: CrossTabSessionStatus;
+  onNavigate: (path: string) => void;
+  onRetry: () => void;
+  children: ReactNode;
+}) {
+  if (authStatus === "restoring" || crossTabStatus === "syncing") {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8" role="status">
+        Restoring your secure session…
+      </main>
+    );
+  }
+  if (authStatus === "error" || crossTabStatus === "error") {
+    return (
+      <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+        <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
+          <h1 className="text-3xl font-bold">Session check unavailable</h1>
+          <p className="mt-3 leading-7 text-stone-600">
+            We could not confirm the current account. Private actions are paused; this does not mean
+            your credentials were rejected.
+          </p>
+          <button
+            className="mt-6 rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+            onClick={onRetry}
+            type="button"
+          >
+            Retry session check
+          </button>
+        </section>
+      </main>
+    );
+  }
+  if (session?.user.role === requiredRole) return children;
+  return (
+    <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
+      <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
+        <p className="text-sm font-semibold uppercase tracking-[0.16em] text-teal-800">
+          Private workspace
+        </p>
+        <h1 className="mt-3 text-3xl font-bold">
+          Sign in as a {requiredRole === "TOURIST" ? "tourist" : "guide"}
+        </h1>
+        <p className="mt-3 leading-7 text-stone-600">
+          This area is available only to the account owner.{" "}
+          {session
+            ? `Your current account is ${session.user.role.toLowerCase()}; sign out first, then sign in with the appropriate account.`
+            : "Sign in to continue."}
+        </p>
+        {!session && (
+          <button
+            className="mt-6 rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+            onClick={() => onNavigate("/login")}
+            type="button"
+          >
+            Sign in
+          </button>
+        )}
+      </section>
+    </main>
+  );
+}
+
 function SiteHeader({
   onNavigate,
   session,
   onSignOut,
+  currentPath,
 }: {
   onNavigate: (path: string) => void;
   session: AuthSession | null;
   onSignOut: () => void;
+  currentPath: string;
 }) {
+  const [guideDropdownOpen, setGuideDropdownOpen] = useState(false);
+  const [mobileGuideOpen, setMobileGuideOpen] = useState(
+    () => session?.user.role === "GUIDE" && currentPath.startsWith("/guide/"),
+  );
+  const guideDropdownRef = useRef<HTMLDivElement>(null);
+  const guideDropdownTriggerRef = useRef<HTMLButtonElement>(null);
+  const guideDropdownMenuRef = useRef<HTMLDivElement>(null);
+  const activeGuideDestination = guideDashboardDestinations.find(({ href }) =>
+    guideDestinationIsActive(currentPath, href),
+  );
+
+  useEffect(() => {
+    if (!guideDropdownOpen) return;
+    guideDropdownMenuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+
+    function onPointerDown(event: PointerEvent) {
+      if (!guideDropdownRef.current?.contains(event.target as Node)) {
+        setGuideDropdownOpen(false);
+      }
+    }
+
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [guideDropdownOpen]);
+
+  useEffect(() => {
+    setGuideDropdownOpen(false);
+    setMobileGuideOpen(session?.user.role === "GUIDE" && currentPath.startsWith("/guide/"));
+  }, [currentPath, session?.user.role]);
+
+  function closeGuideDropdown(restoreFocus: boolean) {
+    setGuideDropdownOpen(false);
+    if (restoreFocus) guideDropdownTriggerRef.current?.focus();
+  }
+
   return (
     <header className="sticky top-0 z-30 border-b border-stone-200 bg-white/95 backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 py-3.5 sm:px-8 lg:px-10">
@@ -50,7 +175,7 @@ function SiteHeader({
             </span>
           </span>
         </button>
-        <nav className="hidden items-center gap-7 md:flex" aria-label="Main navigation">
+        <nav className="hidden items-center gap-3 md:flex lg:gap-6" aria-label="Main navigation">
           <button
             className="text-sm font-semibold text-stone-700 hover:text-teal-800"
             onClick={() => onNavigate("/attractions")}
@@ -87,22 +212,64 @@ function SiteHeader({
             Guide services
           </button>
           {session?.user.role === "GUIDE" && (
-            <>
+            <div className="relative" ref={guideDropdownRef}>
               <button
-                className="text-sm font-semibold text-teal-800 hover:text-teal-900"
-                onClick={() => onNavigate("/guide/application")}
+                ref={guideDropdownTriggerRef}
+                className={`flex items-center gap-1 whitespace-nowrap rounded-lg px-2 py-2 text-sm font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800 ${activeGuideDestination ? "text-teal-900 underline decoration-2 underline-offset-4" : "text-teal-800 hover:text-teal-900"}`}
+                onClick={() => setGuideDropdownOpen((open) => !open)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && guideDropdownOpen) closeGuideDropdown(true);
+                }}
                 type="button"
+                aria-expanded={guideDropdownOpen}
+                aria-controls="guide-dashboard-menu"
+                aria-label={`Guide Dashboard${activeGuideDestination ? `, current section: ${activeGuideDestination.label}` : ""}`}
               >
-                Guide profile
+                Guide Dashboard
+                <span aria-hidden="true" className="text-xs">
+                  {guideDropdownOpen ? "▴" : "▾"}
+                </span>
               </button>
-              <button
-                className="text-sm font-semibold text-teal-800 hover:text-teal-900"
-                onClick={() => onNavigate("/guide/services")}
-                type="button"
+              <div
+                id="guide-dashboard-menu"
+                ref={guideDropdownMenuRef}
+                className="absolute right-0 top-full z-50 mt-2 w-60 rounded-2xl border border-stone-200 bg-white p-2 shadow-xl"
+                aria-label="Guide Dashboard destinations"
+                role="group"
+                hidden={!guideDropdownOpen}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") closeGuideDropdown(true);
+                }}
               >
-                My services
-              </button>
-            </>
+                {guideDashboardDestinations.map(({ label, href }) => {
+                  const isActive = guideDestinationIsActive(currentPath, href);
+                  return (
+                    <button
+                      key={href}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800 ${isActive ? "bg-teal-50 text-teal-900" : "text-stone-700 hover:bg-stone-50 hover:text-teal-900"}`}
+                      onClick={() => {
+                        onNavigate(href);
+                        closeGuideDropdown(true);
+                      }}
+                      type="button"
+                      aria-current={isActive ? "page" : undefined}
+                    >
+                      {label}
+                      {isActive && <span className="text-xs font-medium">Current page</span>}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+          {session?.user.role === "TOURIST" && (
+            <button
+              className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+              onClick={() => onNavigate("/tourist/requests")}
+              type="button"
+            >
+              My requests
+            </button>
           )}
         </nav>
         <div className="flex items-center gap-2">
@@ -179,24 +346,54 @@ function SiteHeader({
           Guide services
         </button>
         {session?.user.role === "GUIDE" && (
-          <>
-            <button
-              className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
-              onClick={() => onNavigate("/guide/application")}
-              type="button"
-            >
-              Guide profile
-            </button>
-            <button
-              className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
-              onClick={() => onNavigate("/guide/services")}
-              type="button"
-            >
-              My services
-            </button>
-          </>
+          <button
+            className={`shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold ${mobileGuideOpen || activeGuideDestination ? "bg-teal-50 text-teal-900" : "text-teal-800"}`}
+            onClick={() => setMobileGuideOpen((open) => !open)}
+            type="button"
+            aria-expanded={mobileGuideOpen}
+            aria-controls="mobile-guide-dashboard"
+          >
+            Guide Dashboard
+          </button>
+        )}
+        {session?.user.role === "TOURIST" && (
+          <button
+            className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
+            onClick={() => onNavigate("/tourist/requests")}
+            type="button"
+          >
+            My requests
+          </button>
         )}
       </nav>
+      {session?.user.role === "GUIDE" && (
+        <nav
+          id="mobile-guide-dashboard"
+          className="border-t border-teal-100 bg-teal-50/70 px-5 py-3 md:hidden sm:px-8"
+          aria-label="Guide Dashboard"
+          hidden={!mobileGuideOpen}
+        >
+          <p className="mb-2 text-xs font-bold uppercase tracking-[0.14em] text-teal-900">
+            Guide Dashboard
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {guideDashboardDestinations.map(({ label, href }) => {
+              const isActive = guideDestinationIsActive(currentPath, href);
+              return (
+                <button
+                  key={href}
+                  className={`rounded-xl px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800 ${isActive ? "bg-teal-800 text-white" : "bg-white text-teal-900 hover:bg-teal-100"}`}
+                  onClick={() => onNavigate(href)}
+                  type="button"
+                  aria-current={isActive ? "page" : undefined}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </header>
   );
 }
@@ -321,10 +518,16 @@ function App() {
   const detailMatch = path.match(/^\/(attractions|activities)\/([^/]+)$/);
   const guideDetailMatch = path.match(/^\/guides\/([^/]+)$/);
   const guideServiceDetailMatch = path.match(/^\/services\/([^/]+)$/);
+  const touristRequestMatch = path.match(/^\/tourist\/requests(?:\/([^/]+))?$/);
+  const guideRequestMatch = path.match(/^\/guide\/requests(?:\/([^/]+))?$/);
+  const retryProtectedSession = () => {
+    if (crossTabStatus === "error") retryCrossTabSessionSync();
+    else void retrySessionRestore();
+  };
 
   return (
     <div className="min-h-screen bg-stone-100 text-stone-900" data-route={`${path}${search}`}>
-      <SiteHeader onNavigate={navigate} session={session} onSignOut={signOut} />
+      <SiteHeader onNavigate={navigate} session={session} onSignOut={signOut} currentPath={path} />
       {sessionNotice && (
         <p className="bg-amber-50 px-5 py-3 text-center text-sm text-amber-900" role="alert">
           {sessionNotice}
@@ -586,9 +789,44 @@ function App() {
             <GuideServiceDiscoveryPage onNavigate={navigate} search={search} />
           ) : guideServiceDetailMatch ? (
             <GuideServiceDiscoveryPage
+              key={`${session?.user.id ?? "guest"}:${guideServiceDetailMatch[1]}`}
               onNavigate={navigate}
               serviceId={guideServiceDetailMatch[1]}
+              session={session}
+              authReady={authStatus === "ready" && crossTabStatus === "idle"}
+              authUnavailable={authStatus === "error" || crossTabStatus === "error"}
+              onRetryAuth={retryProtectedSession}
             />
+          ) : touristRequestMatch ? (
+            <WorkspaceGate
+              requiredRole="TOURIST"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <TouristRequestsPage
+                key={`${session?.user.id ?? "guest"}:${touristRequestMatch[1] ?? "list"}`}
+                onNavigate={navigate}
+                requestId={touristRequestMatch[1]}
+              />
+            </WorkspaceGate>
+          ) : guideRequestMatch ? (
+            <WorkspaceGate
+              requiredRole="GUIDE"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <GuideRequestsPage
+                key={`${session?.user.id ?? "guest"}:${guideRequestMatch[1] ?? "list"}`}
+                onNavigate={navigate}
+                requestId={guideRequestMatch[1]}
+              />
+            </WorkspaceGate>
           ) : path === "/guide/services" ? (
             authStatus === "restoring" || crossTabStatus === "syncing" ? (
               <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8" role="status">
@@ -652,6 +890,17 @@ function App() {
             >
               <MapDiscovery onNavigate={navigate} />
             </Suspense>
+          ) : path === "/guide/contact" ? (
+            <WorkspaceGate
+              requiredRole="GUIDE"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <GuideBusinessContactPage onNavigate={navigate} />
+            </WorkspaceGate>
           ) : path === "/guide/application" ? (
             authStatus === "restoring" || crossTabStatus === "syncing" ? (
               <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8" role="status">

@@ -97,6 +97,7 @@ if (mode === "migrate") {
     "tests/integration/guide-services.integration.test.ts",
     "tests/integration/admin-guide-services.integration.test.ts",
     "tests/integration/public-guide-services.integration.test.ts",
+    "tests/integration/tourist-guide-requests.integration.test.ts",
     "tests/integration/public-guides.integration.test.ts",
     "tests/integration/tourism.integration.test.ts",
     "tests/integration/tourism-import.integration.test.ts",

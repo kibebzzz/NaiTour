@@ -16,6 +16,8 @@ import { adminGuideReviewRouter } from "./routes/admin-guide-review.ts";
 import { adminGuideServiceRouter } from "./routes/admin-guide-services.ts";
 import { publicGuideRouter } from "./routes/public-guides.ts";
 import { publicGuideServiceRouter } from "./routes/public-guide-services.ts";
+import { touristRequestRouter } from "./routes/tourist-requests.ts";
+import { guideRequestRouter } from "./routes/guide-requests.ts";
 import { prisma } from "./db/prisma.ts";
 import { errorHandler } from "./middleware/error-handler.ts";
 
@@ -44,7 +46,9 @@ app.use("/api/v1/profile", profileRouter);
 app.use("/api/v1/guides", publicGuidePhotoRouter);
 app.use("/api/v1/guides", publicGuideRouter);
 app.use("/api/v1/guide-services", publicGuideServiceRouter);
+app.use("/api/v1/tourist", touristRequestRouter);
 app.use("/api/v1/guide", guideRouter);
+app.use("/api/v1/guide", guideRequestRouter);
 app.use("/api/v1/guide", guidePrivateMediaRouter);
 app.use("/api/v1/admin", adminRouter);
 app.use("/api/v1/admin", adminGuideMediaRouter);

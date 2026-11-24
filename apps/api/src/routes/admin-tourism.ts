@@ -1,7 +1,12 @@
 import { Router, type Response } from "express";
+import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
 import { authenticate } from "../middleware/authenticate.ts";
 import { authorizeRoles } from "../middleware/authorize-roles.ts";
+import {
+  cancelOpenRequestsForAttraction,
+  cancelOpenRequestsForCategory,
+} from "../guide/request-service.ts";
 import {
   adminActivityListSchema,
   adminAttractionListSchema,
@@ -85,10 +90,19 @@ adminTourismRouter.patch("/categories/:id", async (request, response) => {
   const parsed = categoryUpdateSchema.safeParse(request.body);
   if (!params.success) return validationError(response, params.error.issues);
   if (!parsed.success) return validationError(response, parsed.error.issues);
-  const category = await prisma.category.update({
-    where: { id: params.data.id },
-    data: parsed.data,
-  });
+  const category = await prisma.$transaction(
+    async (transaction) => {
+      const updated = await transaction.category.update({
+        where: { id: params.data.id },
+        data: parsed.data,
+      });
+      if (parsed.data.isActive === false) {
+        await cancelOpenRequestsForCategory(transaction, params.data.id);
+      }
+      return updated;
+    },
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
   response.status(200).json({ category });
 });
 
@@ -195,16 +209,25 @@ adminTourismRouter.patch("/attractions/:id", async (request, response) => {
     return;
   }
   const { categoryId, ...data } = parsed.data;
-  const attraction = await prisma.attraction.update({
-    where: { id: params.data.id },
-    data: {
-      ...data,
-      ...(categoryId ? { category: { connect: { id: categoryId } } } : {}),
-      ...(parsed.data.status !== undefined
-        ? { publishedAt: parsed.data.status === "PUBLISHED" ? new Date() : null }
-        : {}),
+  const attraction = await prisma.$transaction(
+    async (transaction) => {
+      const updated = await transaction.attraction.update({
+        where: { id: params.data.id },
+        data: {
+          ...data,
+          ...(categoryId ? { category: { connect: { id: categoryId } } } : {}),
+          ...(parsed.data.status !== undefined
+            ? { publishedAt: parsed.data.status === "PUBLISHED" ? new Date() : null }
+            : {}),
+        },
+      });
+      if (parsed.data.status !== undefined && parsed.data.status !== "PUBLISHED") {
+        await cancelOpenRequestsForAttraction(transaction, params.data.id);
+      }
+      return updated;
     },
-  });
+    { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+  );
   response.status(200).json({ attraction });
 });
 

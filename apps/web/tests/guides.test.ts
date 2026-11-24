@@ -86,4 +86,47 @@ describe("public guide API client", () => {
       });
     await assert.rejects(fetchPublicGuide(guide.id), /not available/i);
   });
+
+  it("accepts only the public business contact returned by the verified-guide endpoint", async () => {
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          guide: {
+            ...guide,
+            businessContact: {
+              businessPhone: "+254712345678",
+              whatsappPhone: "+254712345678",
+              whatsappUrl: "https://wa.me/254712345678",
+              privatePhone: "+254700000000",
+              storageKey: "private-key",
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    const result = await fetchPublicGuide(guide.id);
+    assert.deepEqual(result.businessContact, {
+      businessPhone: "+254712345678",
+      whatsappPhone: "+254712345678",
+      whatsappUrl: "https://wa.me/254712345678",
+    });
+    assert.equal("privatePhone" in result.businessContact!, false);
+    assert.equal("storageKey" in result.businessContact!, false);
+
+    globalThis.fetch = async () =>
+      new Response(
+        JSON.stringify({
+          guide: {
+            ...guide,
+            businessContact: {
+              businessPhone: null,
+              whatsappPhone: null,
+              whatsappUrl: "https://evil.example/",
+            },
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    await assert.rejects(fetchPublicGuide(guide.id), PublicGuideApiError);
+  });
 });

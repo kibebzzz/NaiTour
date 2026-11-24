@@ -108,6 +108,35 @@ enum GuideServiceEventType {
   ARCHIVED
 }
 
+enum TouristGuideRequestStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  CANCELLED
+}
+
+enum TouristGuideRequestEventType {
+  CREATED
+  ACCEPTED
+  DECLINED
+  CANCELLED
+  CLARIFICATION_ADDED
+}
+
+enum TouristGuideRequestCancellationReason {
+  TOURIST_CANCELLED
+  ACCOUNT_UNAVAILABLE
+  GUIDE_UNAVAILABLE
+  SERVICE_UNAVAILABLE
+  ATTRACTION_UNAVAILABLE
+}
+
+enum GuideBusinessContactVisibility {
+  PRIVATE
+  AFTER_ACCEPTANCE
+  PUBLIC
+}
+
 model User {
   id                      String                      @id @default(uuid()) @db.Uuid
   email                   String                      @unique @db.VarChar(320)
@@ -129,6 +158,9 @@ model User {
   guideServiceEvents      GuideServiceReviewHistory[] @relation("GuideServiceHistoryActor")
   reviewedGuideServices   GuideService[]              @relation("GuideServiceReviewer")
   authSessions            AuthSession[]
+  touristRequests         TouristGuideRequest[]       @relation("TouristRequestOwner")
+  guideRequests           TouristGuideRequest[]       @relation("GuideRequestOwner")
+  guideRequestEvents      TouristGuideRequestEvent[]  @relation("GuideRequestEventActor")
 
   @@index([role, isActive])
   @@map("users")
@@ -199,6 +231,7 @@ model GuideProfile {
   publicPhotoAsset        GuideProfilePhotoAsset?     @relation("GuidePublicProfilePhoto", fields: [userId, publicPhotoAssetId], references: [guideUserId, id], onDelete: Restrict, onUpdate: Cascade)
   verificationDocuments   GuideVerificationDocument[]
   services                GuideService[]
+  businessContact         GuideBusinessContact?
 
   @@unique([userId, publicPhotoAssetId])
   @@index([verificationStatus, updatedAt])
@@ -383,11 +416,74 @@ model GuideService {
   attraction               Attraction?               @relation(fields: [attractionId], references: [id], onDelete: Restrict)
   reviewedBy               User?                     @relation("GuideServiceReviewer", fields: [reviewedByUserId], references: [id], onDelete: Restrict)
   history                  GuideServiceReviewHistory[]
+  touristRequests          TouristGuideRequest[]
 
+  @@unique([id, guideUserId])
   @@index([guideUserId, status, updatedAt])
   @@index([status, createdAt])
   @@index([attractionId, status])
   @@map("guide_services")
+}
+
+model TouristGuideRequest {
+  id                       String                                @id @default(uuid()) @db.Uuid
+  touristUserId            String                                @map("tourist_user_id") @db.Uuid
+  guideUserId              String                                @map("guide_user_id") @db.Uuid
+  serviceId                String                                @map("service_id") @db.Uuid
+  serviceRevisionSnapshot  Int                                   @map("service_revision_snapshot")
+  serviceTitleSnapshot     String                                @map("service_title_snapshot") @db.VarChar(120)
+  serviceAreaSnapshot      String?                               @map("service_area_snapshot") @db.VarChar(160)
+  preferredDate            DateTime?                             @map("preferred_date") @db.Date
+  touristMessage           String                                @map("tourist_message") @db.VarChar(2000)
+  status                   TouristGuideRequestStatus             @default(PENDING)
+  cancellationReason       TouristGuideRequestCancellationReason? @map("cancellation_reason")
+  createdAt                DateTime                              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime                              @updatedAt @map("updated_at") @db.Timestamptz(6)
+  acceptedAt               DateTime?                             @map("accepted_at") @db.Timestamptz(6)
+  declinedAt               DateTime?                             @map("declined_at") @db.Timestamptz(6)
+  cancelledAt              DateTime?                             @map("cancelled_at") @db.Timestamptz(6)
+  tourist                  User                                  @relation("TouristRequestOwner", fields: [touristUserId], references: [id], onDelete: Restrict)
+  guide                    User                                  @relation("GuideRequestOwner", fields: [guideUserId], references: [id], onDelete: Restrict)
+  service                  GuideService                          @relation(fields: [serviceId, guideUserId], references: [id, guideUserId], onDelete: Restrict)
+  events                   TouristGuideRequestEvent[]
+
+  // A SQL partial unique index in the migration limits each tourist to one active request per service.
+  @@index([touristUserId, status, createdAt])
+  @@index([guideUserId, status, createdAt])
+  @@index([serviceId, status])
+  @@map("tourist_guide_requests")
+}
+
+model TouristGuideRequestEvent {
+  id             String                            @id @default(uuid()) @db.Uuid
+  requestId      String                            @map("request_id") @db.Uuid
+  actorUserId    String?                           @map("actor_user_id") @db.Uuid
+  eventType      TouristGuideRequestEventType      @map("event_type")
+  fromStatus     TouristGuideRequestStatus?        @map("from_status")
+  toStatus       TouristGuideRequestStatus          @map("to_status")
+  cancellationReason TouristGuideRequestCancellationReason? @map("cancellation_reason")
+  responseText   String?                           @map("response_text") @db.VarChar(1500)
+  createdAt      DateTime                          @default(now()) @map("created_at") @db.Timestamptz(6)
+  request        TouristGuideRequest              @relation(fields: [requestId], references: [id], onDelete: Restrict)
+  actor          User?                             @relation("GuideRequestEventActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([requestId, eventType])
+  @@index([requestId, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("tourist_guide_request_events")
+}
+
+model GuideBusinessContact {
+  guideUserId       String                         @id @map("guide_user_id") @db.Uuid
+  businessPhone     String?                        @map("business_phone") @db.VarChar(16)
+  whatsappPhone     String?                        @map("whatsapp_phone") @db.VarChar(16)
+  sharingEnabled    Boolean                        @default(false) @map("sharing_enabled")
+  visibility        GuideBusinessContactVisibility @default(AFTER_ACCEPTANCE)
+  createdAt         DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime                       @updatedAt @map("updated_at") @db.Timestamptz(6)
+  guideProfile      GuideProfile                   @relation(fields: [guideUserId], references: [userId], onDelete: Restrict)
+
+  @@map("guide_business_contacts")
 }
 
 model GuideServiceReviewHistory {

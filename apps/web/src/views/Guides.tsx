@@ -383,6 +383,40 @@ function GuideDetailPage({
             </p>
           </section>
         )}
+        {guide.businessContact &&
+          (guide.businessContact.businessPhone || guide.businessContact.whatsappUrl) && (
+            <section
+              className="mt-7 rounded-2xl border border-teal-200 bg-teal-50 p-5"
+              aria-labelledby="public-guide-contact-title"
+            >
+              <h2 id="public-guide-contact-title" className="text-lg font-bold text-teal-950">
+                Public business contact
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-teal-900">
+                This guide chose to share these business contact details publicly.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-4 text-sm font-semibold">
+                {guide.businessContact.businessPhone && (
+                  <a
+                    className="text-teal-950 underline underline-offset-2"
+                    href={`tel:${guide.businessContact.businessPhone}`}
+                  >
+                    {guide.businessContact.businessPhone}
+                  </a>
+                )}
+                {guide.businessContact.whatsappUrl && (
+                  <a
+                    className="text-teal-950 underline underline-offset-2"
+                    href={guide.businessContact.whatsappUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Contact on WhatsApp
+                  </a>
+                )}
+              </div>
+            </section>
+          )}
       </article>
     </main>
   );

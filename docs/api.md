@@ -359,10 +359,10 @@ activity `PATCH` endpoint.
 
 ## Planned endpoints and functionality
 
-Real availability scheduling, bookings, M-Pesa payments, request-and-response messaging,
-completed-experience reviews, notifications, and audit history are not implemented yet. Their
-routes and data models belong to later roadmap phases. Phase 5D.3 service moderation and Phase 5D.4
-public service discovery are implemented above.
+Real availability scheduling, bookings, M-Pesa payments, full messaging/live chat, completed-
+experience reviews, notifications, and audit history are not implemented yet. The bounded
+tourist-to-guide inquiry workflow below is implemented, but it is not a booking or chat system.
+Phase 5D.3 service moderation and Phase 5D.4 public service discovery are implemented above.
 
 The API and web application have separate development and build commands.
 
@@ -375,6 +375,62 @@ Published attraction detail responses include a `mapLocations` array using the s
 The **Near Me** action requests browser geolocation only after an explicit user action. Coordinates remain in frontend memory and are not sent to the NaiTour API or persisted. Visitors can filter by 5 km, 10 km, 25 km, 50 km, or all distances; the first Near Me result defaults to 25 km. Distances use Haversine calculations from the visitor location to each attraction's nearest verified entrance and are straight-line distances, not road distances. If only a general point exists, that point is used and identified as approximate. Changing the radius does not request geolocation again; “All distances” removes the radius limit while keeping nearest-first order. Permission denial, unavailable geolocation, and timeout states leave normal map browsing available.
 
 Directions open an external OpenStreetMap link. Before a visitor's current coordinates are included in that external link, the interface asks for separate confirmation. The map does not use paid routing, geocoding, or other external APIs. OpenStreetMap tile attribution is displayed in the map; the public tile service must not be bulk-downloaded or treated as unrestricted production capacity.
+
+## Phase 5E.1 tourist-to-guide inquiries
+
+These authenticated endpoints provide a structured inquiry flow for an eligible published guide
+service. They do not confirm bookings, create availability reservations, or provide live chat.
+
+| Method | Path                                              | Access  | Purpose                                         |
+| ------ | ------------------------------------------------- | ------- | ----------------------------------------------- |
+| POST   | `/api/v1/tourist/requests`                        | TOURIST | Create an inquiry for an eligible service       |
+| GET    | `/api/v1/tourist/requests`                        | TOURIST | List the caller's requests                      |
+| GET    | `/api/v1/tourist/requests/:requestId`             | TOURIST | Read the caller's request                       |
+| POST   | `/api/v1/tourist/requests/:requestId/cancel`      | TOURIST | Cancel an open request while preserving history |
+| GET    | `/api/v1/guide/requests`                          | GUIDE   | List requests for the caller's services         |
+| GET    | `/api/v1/guide/requests/:requestId`               | GUIDE   | Read a request owned by the caller              |
+| POST   | `/api/v1/guide/requests/:requestId/accept`        | GUIDE   | Accept with one bounded initial response        |
+| POST   | `/api/v1/guide/requests/:requestId/decline`       | GUIDE   | Decline with one bounded initial response       |
+| POST   | `/api/v1/guide/requests/:requestId/clarification` | GUIDE   | Add the single allowed clarification response   |
+| GET    | `/api/v1/guide/business-contact`                  | GUIDE   | Read the caller's business contact preferences  |
+| PATCH  | `/api/v1/guide/business-contact`                  | GUIDE   | Update explicitly supplied contact preferences  |
+
+Request lists accept `page` (default 1), `pageSize` (default 20, maximum 50), and an optional
+`status`. Creating an inquiry requires `serviceId`, a trimmed message of 1–2,000 characters, and an
+optional ISO date from today through the next 365 days. A tourist can have one active request for a
+service; the database enforces this with a partial unique index over `PENDING` and `ACCEPTED`
+records. Creation is rate-limited by account and IP. Only the active TOURIST who owns a request and
+the active GUIDE who owns its service can access it; inaccessible identifiers return a generic 404.
+
+Guides accept or decline with a required initial response of 1–1,500 characters. After acceptance,
+the guide can add at most one clarification response, also limited to 1–1,500 characters. The
+decision and event are conditional and transactional. `ACCEPTED` means the guide acknowledged the
+inquiry; it is not a confirmed booking. Tourists can cancel `PENDING` or `ACCEPTED` requests.
+Lifecycle states are `PENDING`, `ACCEPTED`, `DECLINED`, and `CANCELLED`; historical requests and
+append-only events are retained.
+
+Service, account, guide-verification, and linked-attraction eligibility is checked when creating,
+reading, or responding to requests. Eligibility-changing guide, service, attraction, and category
+operations cancel open requests in the same transaction; reads also reconcile stale requests. A
+stale or ineligible request cannot be accepted or receive a clarification. Cancellation responses
+use non-sensitive reasons and do not disclose private review information.
+
+Business phone and WhatsApp settings are separate from private account phone data, are empty and
+sharing-disabled by default, and require an explicit international E.164 number and opt-in before
+sharing. Visibility is `PRIVATE`, `AFTER_ACCEPTANCE` (default), or `PUBLIC`. Public guide profiles
+may include these business contacts only for an active, currently verified guide who opted in to
+`PUBLIC`; public service responses do not include contacts. For an `ACCEPTED` request, the owning
+tourist may see opted-in business contacts using either `AFTER_ACCEPTANCE` or `PUBLIC`, subject to
+current guide eligibility. Participant request responses use explicit allowlists and
+`Cache-Control: private, no-store`; contact changes affect subsequent responses immediately.
+
+The web application uses `/tourist/requests` (and `/tourist/requests/:requestId`) for the owning
+tourist's request list and detail, and `/guide/requests` (and `/guide/requests/:requestId`) for the
+owning guide's incoming requests. Role checks complete after session restoration before these
+private views render. Public service details allow a restored TOURIST session to submit an inquiry;
+anonymous visitors receive sign-in and account-creation options. Guide business-contact preferences
+are edited from the existing guide application page. UI visibility follows the same API allowlists;
+contact is not copied from a private account phone field.
 
 ## Phase 4C general-location administration
 

@@ -1,5 +1,6 @@
 import { Prisma, type GuideServiceStatus } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
+import { cancelOpenRequestsForService } from "./request-service.ts";
 import {
   guideServiceSubmissionSchema,
   type GuideServiceCreateInput,
@@ -244,6 +245,8 @@ export async function updateGuideService(
           toStatus: nextStatus,
         },
       });
+      if (current.status === "PUBLISHED")
+        await cancelOpenRequestsForService(transaction, serviceId);
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );
@@ -416,6 +419,8 @@ export async function archiveGuideService(userId: string, serviceId: string) {
           toStatus: "ARCHIVED",
         },
       });
+      if (current.status === "PUBLISHED")
+        await cancelOpenRequestsForService(transaction, serviceId);
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );

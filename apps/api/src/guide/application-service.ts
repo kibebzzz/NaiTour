@@ -1,5 +1,6 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
+import { cancelOpenRequestsForGuide } from "./request-service.ts";
 import {
   guideApplicationSubmissionSchema,
   type GuideApplicationUpdate,
@@ -157,6 +158,7 @@ export async function saveGuideProfileFields(userId: string, fields: GuideProfil
       }
 
       if (revokeVerification) {
+        await cancelOpenRequestsForGuide(transaction, userId);
         await transaction.guideVerificationHistory.create({
           data: {
             guideUserId: userId,

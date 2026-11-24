@@ -1,6 +1,7 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
 import { toPublicGuideProfileView } from "./application-serializers.ts";
+import { toPublicGuideBusinessContact } from "./contact-serializers.ts";
 import type { PublicGuideListQuery } from "./public-profile-schemas.ts";
 
 type PublicGuideRow = {
@@ -13,6 +14,8 @@ type PublicGuideRow = {
   experience_summary: string | null;
   verification_status: "VERIFIED";
   profile_photo_url: string | null;
+  business_phone: string | null;
+  whatsapp_phone: string | null;
 };
 
 function arrayFilter(
@@ -28,6 +31,16 @@ function arrayFilter(
 }
 
 function publicGuideFromRow(row: PublicGuideRow) {
+  const businessContact = toPublicGuideBusinessContact(
+    row.business_phone || row.whatsapp_phone
+      ? {
+          businessPhone: row.business_phone,
+          whatsappPhone: row.whatsapp_phone,
+          sharingEnabled: true,
+          visibility: "PUBLIC",
+        }
+      : null,
+  );
   const profile = toPublicGuideProfileView(
     {
       userId: row.id,
@@ -40,6 +53,7 @@ function publicGuideFromRow(row: PublicGuideRow) {
       verificationStatus: row.verification_status,
     },
     row.profile_photo_url,
+    businessContact,
   );
   return profile;
 }
@@ -77,6 +91,11 @@ const publicGuideFrom = Prisma.sql`
     AND photo."review_status" = 'APPROVED'
     AND photo."storage_key" IS NOT NULL
     AND photo."purged_at" IS NULL
+  LEFT JOIN "guide_business_contacts" AS contact
+    ON contact."guide_user_id" = profile."user_id"
+    AND contact."sharing_enabled" = TRUE
+    AND contact."visibility" = 'PUBLIC'
+    AND profile."verified_at" IS NOT NULL
 `;
 
 export async function listPublicGuides(filters: PublicGuideListQuery) {
@@ -96,7 +115,9 @@ export async function listPublicGuides(filters: PublicGuideListQuery) {
         CASE WHEN photo."id" IS NOT NULL
           THEN '/api/v1/guides/' || profile."user_id"::text || '/profile-photo'
           ELSE NULL
-        END AS profile_photo_url
+        END AS profile_photo_url,
+        contact."business_phone"::text AS business_phone,
+        contact."whatsapp_phone"::text AS whatsapp_phone
       ${publicGuideFrom}
       ${where}
       ORDER BY lower(profile."display_name") ASC, profile."user_id" ASC
@@ -137,7 +158,9 @@ export async function getPublicGuide(guideUserId: string) {
       CASE WHEN photo."id" IS NOT NULL
         THEN '/api/v1/guides/' || profile."user_id"::text || '/profile-photo'
         ELSE NULL
-      END AS profile_photo_url
+      END AS profile_photo_url,
+      contact."business_phone"::text AS business_phone,
+      contact."whatsapp_phone"::text AS whatsapp_phone
     ${publicGuideFrom}
     WHERE profile."user_id" = ${guideUserId}::uuid
       AND profile."verification_status" = 'VERIFIED'

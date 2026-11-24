@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   deleteGuideVerificationDocument,
   downloadGuideVerificationDocument,
@@ -17,6 +17,11 @@ import {
   type GuideVerificationDocument,
   type GuideVerificationStatus,
 } from "../api/guide.ts";
+import {
+  fetchGuideBusinessContact,
+  updateGuideBusinessContact,
+  type GuideBusinessContact,
+} from "../api/tourist-guide-requests.ts";
 import {
   canSubmitGuideApplication,
   createProfilePhotoPreviewManager,
@@ -41,6 +46,207 @@ const statusStyles: Record<GuideVerificationStatus, string> = {
   REJECTED: "bg-rose-100 text-rose-900",
   SUSPENDED: "bg-red-100 text-red-900",
 };
+
+export function GuideBusinessContactEditor() {
+  const [contact, setContact] = useState<GuideBusinessContact | null>(null);
+  const [businessPhone, setBusinessPhone] = useState("");
+  const [whatsappPhone, setWhatsappPhone] = useState("");
+  const [sharingEnabled, setSharingEnabled] = useState(false);
+  const [visibility, setVisibility] = useState<GuideBusinessContact["visibility"]>("PRIVATE");
+  const [loading, setLoading] = useState(true);
+  const [contactReady, setContactReady] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    fetchGuideBusinessContact()
+      .then((saved) => {
+        if (!active) return;
+        setContact(saved);
+        setBusinessPhone(saved.businessPhone ?? "");
+        setWhatsappPhone(saved.whatsappPhone ?? "");
+        setSharingEnabled(saved.sharingEnabled);
+        setVisibility(saved.visibility);
+        setContactReady(true);
+      })
+      .catch((cause: unknown) => {
+        if (active)
+          setError(
+            cause instanceof Error ? cause.message : "Unable to load business contact settings.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [retry]);
+
+  async function saveContact(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving) return;
+    const hasNumber = Boolean(businessPhone.trim() || whatsappPhone.trim());
+    if (sharingEnabled && !hasNumber) {
+      setError("Add a business phone or WhatsApp number before enabling sharing.");
+      return;
+    }
+    const validInternational = (value: string) =>
+      !value.trim() || /^\+[1-9]\d{7,14}$/.test(value.replace(/[\s().-]/g, ""));
+    if (!validInternational(businessPhone) || !validInternational(whatsappPhone)) {
+      setError(
+        "Use an international phone number with its country code, for example +254712345678.",
+      );
+      return;
+    }
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const saved = await updateGuideBusinessContact({
+        businessPhone: businessPhone.trim() || null,
+        whatsappPhone: whatsappPhone.trim() || null,
+        sharingEnabled,
+        visibility,
+      });
+      setContact(saved);
+      setBusinessPhone(saved.businessPhone ?? "");
+      setWhatsappPhone(saved.whatsappPhone ?? "");
+      setSharingEnabled(saved.sharingEnabled);
+      setVisibility(saved.visibility);
+      setNotice("Business contact settings saved.");
+    } catch (cause) {
+      setError(
+        cause instanceof Error ? cause.message : "Unable to save business contact settings.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section
+      className="mt-10 border-t border-stone-200 pt-8"
+      aria-labelledby="business-contact-heading"
+    >
+      <h2 id="business-contact-heading" className="text-xl font-bold text-stone-900">
+        Business contact preferences
+      </h2>
+      <p className="mt-2 max-w-3xl text-sm leading-6 text-stone-600">
+        These are optional business contact details. NaiTour does not copy your private account
+        phone number here. Sharing is off unless you enable it.
+      </p>
+      {loading && (
+        <p className="mt-4 text-sm text-stone-600" role="status">
+          Loading contact preferences…
+        </p>
+      )}
+      {error && (
+        <div className="mt-4 rounded-xl bg-rose-50 p-3 text-sm text-rose-900" role="alert">
+          <p>{error}</p>
+          {!contactReady && (
+            <button
+              className="mt-2 font-semibold underline"
+              onClick={() => {
+                setLoading(true);
+                setError("");
+                setRetry((value) => value + 1);
+              }}
+              type="button"
+            >
+              Retry loading contact preferences
+            </button>
+          )}
+        </div>
+      )}
+      {notice && (
+        <p className="mt-4 rounded-xl bg-teal-50 p-3 text-sm text-teal-900" role="status">
+          {notice}
+        </p>
+      )}
+      <form
+        className="mt-5 grid gap-4 sm:grid-cols-2"
+        onSubmit={(event) => void saveContact(event)}
+      >
+        <label className="block text-sm font-medium text-stone-800">
+          Business phone <span className="font-normal text-stone-500">(optional)</span>
+          <input
+            autoComplete="tel"
+            className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3"
+            inputMode="tel"
+            maxLength={40}
+            placeholder="+254712345678"
+            value={businessPhone}
+            onChange={(event) => setBusinessPhone(event.target.value)}
+          />
+        </label>
+        <label className="block text-sm font-medium text-stone-800">
+          WhatsApp number <span className="font-normal text-stone-500">(optional)</span>
+          <input
+            autoComplete="tel"
+            className="mt-2 w-full rounded-xl border border-stone-300 px-4 py-3"
+            inputMode="tel"
+            maxLength={40}
+            placeholder="+254712345678"
+            value={whatsappPhone}
+            onChange={(event) => setWhatsappPhone(event.target.value)}
+          />
+        </label>
+        <label className="block text-sm font-medium text-stone-800">
+          Visibility
+          <select
+            className="mt-2 w-full rounded-xl border border-stone-300 bg-white px-4 py-3"
+            value={visibility}
+            onChange={(event) =>
+              setVisibility(event.target.value as GuideBusinessContact["visibility"])
+            }
+          >
+            <option value="PRIVATE">Private</option>
+            <option value="AFTER_ACCEPTANCE">After an accepted request</option>
+            <option value="PUBLIC">Public on my verified guide profile</option>
+          </select>
+        </label>
+        <div className="flex items-end">
+          <label className="flex items-start gap-3 rounded-xl bg-stone-50 p-4 text-sm leading-5 text-stone-700">
+            <input
+              className="mt-1 h-4 w-4 accent-teal-800"
+              type="checkbox"
+              checked={sharingEnabled}
+              onChange={(event) => setSharingEnabled(event.target.checked)}
+            />
+            <span>
+              <span className="font-semibold text-stone-900">Enable contact sharing</span>
+              <br />
+              Off by default. Your selected details may be visible to people as described above.
+            </span>
+          </label>
+        </div>
+        <p className="sm:col-span-2 text-xs leading-5 text-stone-500">
+          Private hides your contact from tourists. After acceptance shares it only with the tourist
+          on an accepted request. Public makes it visible to anyone viewing your public verified
+          profile. Contact can be copied once shown; changing this setting cannot retract copies
+          already made.
+        </p>
+        {contact && (
+          <p className="sm:col-span-2 text-xs text-stone-500">
+            Last saved:{" "}
+            {contact.updatedAt ? new Date(contact.updatedAt).toLocaleString() : "not saved yet"}
+          </p>
+        )}
+        <button
+          className="w-fit rounded-xl border border-stone-300 px-5 py-3 font-semibold text-stone-800 hover:bg-stone-50 disabled:opacity-60"
+          disabled={loading || saving || !contactReady}
+          type="submit"
+        >
+          {saving ? "Saving contact…" : "Save contact preferences"}
+        </button>
+      </form>
+    </section>
+  );
+}
 
 function applicationFields(application: GuideApplication): GuideApplicationFields {
   return {
@@ -413,6 +619,13 @@ export default function GuideApplicationPage({
                 ? "Your verified guide profile is public. Update your background and the areas where you guide here."
                 : "Share your background and the areas where you guide. Your application stays private while it is reviewed."}
             </p>
+            <button
+              className="mt-4 rounded-xl border border-teal-800 px-4 py-2.5 text-sm font-semibold text-teal-900 transition hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+              onClick={() => onNavigate("/guide/contact")}
+              type="button"
+            >
+              Manage business contact
+            </button>
           </div>
           {application && (
             <span
@@ -604,6 +817,8 @@ export default function GuideApplicationPage({
                 )}
               </form>
             </section>
+
+            <GuideBusinessContactEditor />
 
             <div className="mt-10 border-t border-stone-200 pt-8">
               {mediaLoading && (

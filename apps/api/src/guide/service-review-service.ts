@@ -4,6 +4,7 @@ import {
   type GuideServiceStatus,
 } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
+import { cancelOpenRequestsForService } from "./request-service.ts";
 import { guideServiceSubmissionSchema } from "./service-schemas.ts";
 import type { GuideServiceReviewQueueQuery } from "./service-review-schemas.ts";
 
@@ -388,6 +389,7 @@ async function transition(
       "The service changed during review. Reload it and try again.",
     );
   }
+  if (args.toStatus !== "PUBLISHED") await cancelOpenRequestsForService(transaction, record.id);
   await transaction.guideServiceReviewHistory.create({
     data: {
       serviceId: record.id,

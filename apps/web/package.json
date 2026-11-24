@@ -7,7 +7,7 @@
     "dev": "vite --configLoader runner --host 127.0.0.1",
     "build": "tsc -b && vite build --configLoader runner",
     "typecheck": "tsc -b --pretty",
-    "test": "node --experimental-strip-types --test tests/tourism.test.ts tests/guide-application.test.ts tests/guide-application-ux.test.ts tests/session.test.ts tests/guides.test.ts tests/guide-services.test.ts tests/public-guide-services.test.ts"
+    "test": "node --experimental-strip-types --test tests/tourism.test.ts tests/guide-application.test.ts tests/guide-application-ux.test.ts tests/session.test.ts tests/guides.test.ts tests/guide-services.test.ts tests/public-guide-services.test.ts tests/tourist-guide-requests.test.ts tests/request-ux.test.ts"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.1.16",

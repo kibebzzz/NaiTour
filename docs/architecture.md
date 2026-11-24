@@ -290,3 +290,52 @@ The guarded import command reads `apps/api/src/data/general-attraction-location-
 ## Development-tooling security note
 
 The 2026-11-19 `npm audit` report lists seven moderate dependency paths for GHSA-g3hv-75wg-m249, a Minimatch denial-of-service advisory involving glob-parts amplification. The affected path is through the development-only `@typescript-eslint/typescript-estree@8.72.2` toolchain to `minimatch@10.2.6`; no production runtime dependency is implicated. The separate `minimatch@3.1.5` and `picomatch@4.0.7` entries were not flagged by that report. No automatic or forced upgrade has been applied. Recheck the audit and review a compatible tooling update before public production deployment.
+
+## Phase 5E.1 structured tourist-to-guide requests
+
+This milestone adds inquiry requests without introducing bookings, availability reservations,
+payments, external notifications, WebSockets, or live chat. `TouristGuideRequest` links one TOURIST,
+one GUIDE, and one specific `GuideService`. It stores a title, service-area, and revision snapshot
+for historical context; the snapshot does not hold a price or confirm a reservation. A partial
+unique index permits only one `PENDING` or `ACCEPTED` request per tourist and service while
+preserving declined and cancelled history. `TouristGuideRequestEvent` records creation, one initial
+guide acceptance or decline, cancellation, and at most one guide clarification as append-only
+events. Restrictive foreign keys preserve participant and service history.
+
+Tourists create, list, read, and cancel their own requests through `/api/v1/tourist/requests`.
+Guides list, read, accept, decline, and add the single bounded clarification only for requests tied
+to their own services through `/api/v1/guide/requests`. All participant identity is derived from
+the current authenticated session; cross-participant identifiers return generic not-found errors.
+Messages are validated and length-bounded. Request creation is rate-limited by account and IP.
+Decision operations are state-conditional and transactional, and acceptance is explicitly an
+acknowledgment rather than a booking.
+
+`GuideBusinessContact` stores optional business phone and WhatsApp numbers separately from private
+account contact fields. No existing phone number is copied. Sharing defaults off and requires
+explicit guide opt-in; numbers must be supplied in E.164 international format without silently
+assuming a country. `PRIVATE` is never shared, `AFTER_ACCEPTANCE` is exposed only to the tourist on
+that guide's currently eligible accepted request, and `PUBLIC` can be included in a currently
+verified guide's public profile. Public service serializers never include this contact data.
+Request and contact API responses use explicit allowlists and no-store cache directives.
+
+Open requests are cancelled transactionally when current guide verification is withdrawn, a
+published service is changed, suspended, or archived, or a linked attraction/category becomes
+ineligible. Current account, service, guide, and attraction eligibility is also rechecked at
+creation, participant reads, and guide responses; stale requests are reconciled on access and
+cannot receive a new response. Account inactivity has no user-facing deactivation route yet; when
+an account is made inactive through a future administrative path, that path must call the same
+request-cancellation helper in its transaction. The database keeps prior request and event records
+instead of deleting them.
+
+The additive `20261124120000_tourist_guide_requests` migration introduces request/contact enums and
+tables, indexes, a partial active-request uniqueness constraint, bounded-field checks, and
+restrictive foreign keys. Its existing-schema change is limited to adding a composite unique index
+on guide service ID/owner so the request can enforce that its guide matches the service owner. The
+migration was applied through the guarded runner to local `naitour_test`; `naitour_dev` was not
+migrated. Database-backed tests use synthetic identities and records only.
+
+The Phase 5E.2 web client adds a tourist request form on public service details, private
+`/tourist/requests` and `/guide/requests` workspaces, and a business-contact editor within the guide
+application. These pages use the existing authenticated session client and participant-scoped API;
+they do not add booking, payment, or live availability behavior. Contact is rendered only when the
+relevant API response includes it under the guide's current sharing policy.

@@ -2,6 +2,7 @@ import { Readable } from "node:stream";
 import { Prisma } from "../generated/prisma/client.ts";
 import type { GuideVerificationDocumentReviewStatus } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
+import { cancelOpenRequestsForGuide } from "./request-service.ts";
 import {
   MAX_VERIFICATION_DOCUMENTS_PER_GUIDE,
   isGuideProfilePhotoPubliclyEligible,
@@ -80,6 +81,7 @@ async function revokeVerifiedGuide(
       "The guide application changed during this request. Reload it and try again.",
     );
   }
+  await cancelOpenRequestsForGuide(transaction, userId);
   await transaction.guideVerificationHistory.create({
     data: {
       guideUserId: userId,

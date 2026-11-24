@@ -61,6 +61,11 @@ export type PublicGuideProfileRecord = Pick<
 export function toPublicGuideProfileView(
   profile: PublicGuideProfileRecord,
   profilePhotoUrl: string | null = null,
+  businessContact?: {
+    businessPhone: string | null;
+    whatsappPhone: string | null;
+    whatsappUrl: string | null;
+  } | null,
 ) {
   if (profile.verificationStatus !== "VERIFIED") return null;
 
@@ -74,5 +79,6 @@ export function toPublicGuideProfileView(
     experienceSummary: profile.experienceSummary,
     isVerified: true,
     profilePhotoUrl,
+    ...(businessContact !== undefined ? { businessContact } : {}),
   };
 }

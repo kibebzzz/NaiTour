@@ -8,11 +8,21 @@ import {
   type PublicGuideService,
   type PublicGuideServiceFilters,
 } from "../api/public-guide-services.ts";
+import {
+  createTouristRequest,
+  TouristGuideRequestApiError,
+} from "../api/tourist-guide-requests.ts";
+import { getAuthSession, type AuthSession } from "../api/session.ts";
+import { canCreateTouristGuideRequest, preferredDateBounds } from "./request-ux.ts";
 
 type Props = {
   onNavigate: (path: string) => void;
   serviceId?: string;
   search?: string;
+  session?: AuthSession | null;
+  authReady?: boolean;
+  authUnavailable?: boolean;
+  onRetryAuth?: () => void;
 };
 
 type ServiceFilters = Omit<PublicGuideServiceFilters, "page" | "pageSize">;
@@ -416,14 +426,27 @@ function GuideServiceListPage({ onNavigate, search = "" }: Props) {
 function GuideServiceDetailPage({
   onNavigate,
   serviceId,
+  session,
+  authReady = false,
+  authUnavailable = false,
+  onRetryAuth,
 }: {
   onNavigate: Props["onNavigate"];
   serviceId: string;
+  session?: AuthSession | null;
+  authReady?: boolean;
+  authUnavailable?: boolean;
+  onRetryAuth?: () => void;
 }) {
   const [service, setService] = useState<PublicGuideService | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const [requestMessage, setRequestMessage] = useState("");
+  const [preferredDate, setPreferredDate] = useState("");
+  const [requestBusy, setRequestBusy] = useState(false);
+  const [requestError, setRequestError] = useState("");
+  const dateBounds = preferredDateBounds();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -466,6 +489,51 @@ function GuideServiceDetailPage({
       </main>
     );
 
+  const eligibleServiceId = service.id;
+
+  function focusRequestForm() {
+    document.getElementById("service-request-title")?.scrollIntoView({ block: "start" });
+    document.getElementById("request-message")?.focus({ preventScroll: true });
+  }
+
+  async function sendRequest(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canCreateTouristGuideRequest(session?.user.role, authReady) || requestBusy) return;
+    const submittingUserId = session?.user.id;
+    if (!submittingUserId || getAuthSession()?.user.id !== submittingUserId) {
+      setRequestError(
+        "Your account changed. Review the service and submit again from your current tourist session.",
+      );
+      return;
+    }
+    const message = requestMessage.trim();
+    if (message.length < 1 || message.length > 2000) {
+      setRequestError("Write a message of up to 2,000 characters before sending.");
+      return;
+    }
+    setRequestBusy(true);
+    setRequestError("");
+    try {
+      const request = await createTouristRequest({
+        serviceId: eligibleServiceId,
+        message,
+        ...(preferredDate ? { preferredDate } : {}),
+      });
+      if (getAuthSession()?.user.id !== submittingUserId) return;
+      onNavigate(`/tourist/requests/${encodeURIComponent(request.id)}`);
+    } catch (cause) {
+      if (cause instanceof TouristGuideRequestApiError && cause.code === "ACTIVE_REQUEST_EXISTS") {
+        setRequestError(
+          "You already have an active request for this service. Check My Requests for its status.",
+        );
+      } else {
+        setRequestError(cause instanceof Error ? cause.message : "We could not send your request.");
+      }
+    } finally {
+      setRequestBusy(false);
+    }
+  }
+
   return (
     <main className="mx-auto max-w-5xl px-5 py-8 sm:px-8 sm:py-12">
       <button
@@ -486,6 +554,37 @@ function GuideServiceDetailPage({
           <p className="text-xl font-bold text-teal-900">
             {formatPublicServicePrice(service.price)}
           </p>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-3">
+          {authUnavailable ? (
+            <button
+              className="rounded-xl border border-amber-700 px-5 py-3 font-semibold text-amber-950 hover:bg-amber-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-800"
+              onClick={onRetryAuth}
+              type="button"
+            >
+              Retry sign-in check
+            </button>
+          ) : !authReady ? (
+            <p className="text-sm text-stone-600" role="status">
+              Checking your sign-in before enabling requests…
+            </p>
+          ) : !session ? (
+            <button
+              className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+              onClick={() => onNavigate("/login")}
+              type="button"
+            >
+              Sign in to send a request
+            </button>
+          ) : session.user.role === "TOURIST" ? (
+            <button
+              className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+              onClick={focusRequestForm}
+              type="button"
+            >
+              Send a request
+            </button>
+          ) : null}
         </div>
         <p className="mt-6 whitespace-pre-line leading-7 text-stone-700">{service.description}</p>
         <dl className="mt-8 grid gap-4 rounded-2xl bg-stone-50 p-5 sm:grid-cols-2">
@@ -564,6 +663,117 @@ function GuideServiceDetailPage({
             </a>
           </div>
         </section>
+        <section
+          id="service-request-form"
+          className="mt-8 border-t border-stone-100 pt-7"
+          aria-labelledby="service-request-title"
+        >
+          <h2 id="service-request-title" className="text-xl font-bold text-stone-900">
+            Contact this guide
+          </h2>
+          <p className="mt-2 text-sm leading-6 text-stone-600">
+            Send a request about this service. It is not a booking or reservation, and no payment is
+            taken.
+          </p>
+          {authUnavailable ? (
+            <div className="mt-4 rounded-xl bg-amber-50 p-4 text-sm text-amber-950" role="alert">
+              <p>We could not confirm your session, so request actions are paused.</p>
+              {onRetryAuth && (
+                <button
+                  className="mt-3 rounded-lg border border-amber-900 px-3 py-2 font-semibold"
+                  onClick={onRetryAuth}
+                  type="button"
+                >
+                  Retry session check
+                </button>
+              )}
+            </div>
+          ) : !authReady ? (
+            <p className="mt-4 rounded-xl bg-stone-50 p-4 text-sm text-stone-700" role="status">
+              Checking your sign-in before enabling private actions…
+            </p>
+          ) : !session ? (
+            <div className="mt-4 flex flex-wrap gap-3">
+              <button
+                className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900"
+                onClick={() => onNavigate("/login")}
+                type="button"
+              >
+                Sign in as a tourist
+              </button>
+              <button
+                className="rounded-xl border border-stone-300 px-5 py-3 font-semibold text-stone-800 hover:bg-stone-50"
+                onClick={() => onNavigate("/register")}
+                type="button"
+              >
+                Create a tourist account
+              </button>
+            </div>
+          ) : !canCreateTouristGuideRequest(session.user.role, authReady) ? (
+            <p className="mt-4 rounded-xl bg-stone-50 p-4 text-sm leading-6 text-stone-700">
+              Guide requests are sent from a TOURIST account. Sign out and sign in as a tourist to
+              contact this guide.
+            </p>
+          ) : (
+            <form className="mt-5 space-y-4" onSubmit={(event) => void sendRequest(event)}>
+              <label className="block text-sm font-semibold text-stone-800">
+                Message to the guide
+                <textarea
+                  id="request-message"
+                  className="mt-2 min-h-32 w-full rounded-xl border border-stone-300 p-3 font-normal focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                  maxLength={2000}
+                  required
+                  value={requestMessage}
+                  onChange={(event) => {
+                    setRequestMessage(event.target.value);
+                    setRequestError("");
+                  }}
+                />
+                <span className="mt-1 block text-xs font-normal text-stone-500">
+                  Up to 2,000 characters.
+                </span>
+              </label>
+              <label className="block text-sm font-semibold text-stone-800">
+                Preferred date <span className="font-normal text-stone-500">(optional)</span>
+                <input
+                  className="mt-2 block rounded-xl border border-stone-300 px-3 py-2.5 font-normal focus:border-teal-700 focus:outline-none focus:ring-2 focus:ring-teal-700/20"
+                  type="date"
+                  min={dateBounds.min}
+                  max={dateBounds.max}
+                  value={preferredDate}
+                  onChange={(event) => {
+                    setPreferredDate(event.target.value);
+                    setRequestError("");
+                  }}
+                />
+                <span className="mt-1 block text-xs font-normal text-stone-500">
+                  This is a preference only; it does not check availability.
+                </span>
+              </label>
+              {requestError && (
+                <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-900" role="alert">
+                  {requestError}
+                  {requestError.includes("active request") && (
+                    <button
+                      className="ml-1 font-semibold underline"
+                      onClick={() => onNavigate("/tourist/requests")}
+                      type="button"
+                    >
+                      Open My Requests
+                    </button>
+                  )}
+                </p>
+              )}
+              <button
+                className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white hover:bg-teal-900 disabled:cursor-not-allowed disabled:opacity-60"
+                disabled={requestBusy || !requestMessage.trim()}
+                type="submit"
+              >
+                {requestBusy ? "Sending request…" : "Send request"}
+              </button>
+            </form>
+          )}
+        </section>
       </article>
     </main>
   );
@@ -571,7 +781,14 @@ function GuideServiceDetailPage({
 
 export default function GuideServiceDiscoveryPage(props: Props) {
   return props.serviceId ? (
-    <GuideServiceDetailPage onNavigate={props.onNavigate} serviceId={props.serviceId} />
+    <GuideServiceDetailPage
+      onNavigate={props.onNavigate}
+      serviceId={props.serviceId}
+      session={props.session}
+      authReady={props.authReady}
+      authUnavailable={props.authUnavailable}
+      onRetryAuth={props.onRetryAuth}
+    />
   ) : (
     <GuideServiceListPage {...props} />
   );
