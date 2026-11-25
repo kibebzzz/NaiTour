@@ -14,8 +14,8 @@ export type TouristGuideRequest = {
   status: TouristGuideRequestStatus;
   message: string;
   preferredDate: string | null;
-  service: { id: string; title: string; revision: number; serviceArea: string | null };
-  guide: { displayName: string; isVerified: boolean };
+  service: { id: string | null; title: string; revision: number; serviceArea: string | null };
+  guide: { id: string | null; displayName: string; isVerified: boolean };
   tourist?: { displayName: string };
   acceptedAt?: string;
   declinedAt?: string;
@@ -71,6 +71,10 @@ function isRecord(value: unknown): value is RecordValue {
 
 function nullableString(value: unknown): value is string | null {
   return typeof value === "string" || value === null;
+}
+
+function optionalPublicId(value: unknown): string | null {
+  return typeof value === "string" && uuid.test(value) ? value : null;
 }
 
 function safeContact(value: unknown): RequestBusinessContact | null | undefined {
@@ -135,6 +139,8 @@ function parseRequest(value: unknown): TouristGuideRequest | null {
   if (!isRecord(value) || !isRecord(value.service) || !isRecord(value.guide)) return null;
   const service = value.service;
   const guide = value.guide;
+  const serviceId = optionalPublicId(service.id);
+  const guideId = optionalPublicId(guide.id);
   const contact = safeContact(value.businessContact);
   if (
     typeof value.id !== "string" ||
@@ -142,8 +148,6 @@ function parseRequest(value: unknown): TouristGuideRequest | null {
     !statuses.includes(value.status as TouristGuideRequestStatus) ||
     typeof value.message !== "string" ||
     !nullableString(value.preferredDate) ||
-    typeof service.id !== "string" ||
-    !uuid.test(service.id) ||
     typeof service.title !== "string" ||
     typeof service.revision !== "number" ||
     !Number.isInteger(service.revision) ||
@@ -169,12 +173,12 @@ function parseRequest(value: unknown): TouristGuideRequest | null {
     message: value.message,
     preferredDate: value.preferredDate,
     service: {
-      id: service.id,
+      id: serviceId,
       title: service.title,
       revision: service.revision,
       serviceArea: service.serviceArea,
     },
-    guide: { displayName: guide.displayName, isVerified: guide.isVerified },
+    guide: { id: guideId, displayName: guide.displayName, isVerified: guide.isVerified },
     ...(isRecord(value.tourist)
       ? { tourist: { displayName: value.tourist.displayName as string } }
       : {}),

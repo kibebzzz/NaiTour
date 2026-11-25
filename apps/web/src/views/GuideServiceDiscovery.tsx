@@ -14,6 +14,7 @@ import {
   createTouristRequest,
   TouristGuideRequestApiError,
 } from "../api/tourist-guide-requests.ts";
+import TouristBookingRequest from "./TouristBookingRequest.tsx";
 import { getAuthSession, type AuthSession } from "../api/session.ts";
 import { canCreateTouristGuideRequest, preferredDateBounds } from "./request-ux.ts";
 
@@ -596,6 +597,10 @@ function GuideServiceDetailPage({
     document.getElementById("request-message")?.focus({ preventScroll: true });
   }
 
+  function focusBookingForm() {
+    document.getElementById("booking-request-section")?.scrollIntoView({ block: "start" });
+  }
+
   async function sendRequest(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canCreateTouristGuideRequest(session?.user.role, authReady) || requestBusy) return;
@@ -677,12 +682,29 @@ function GuideServiceDetailPage({
               Sign in to send a request
             </button>
           ) : session.user.role === "TOURIST" ? (
+            <>
+              <button
+                className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+                onClick={focusBookingForm}
+                type="button"
+              >
+                Request booking
+              </button>
+              <button
+                className="rounded-xl border border-stone-300 px-5 py-3 font-semibold text-stone-800 transition hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+                onClick={focusRequestForm}
+                type="button"
+              >
+                Send a separate inquiry
+              </button>
+            </>
+          ) : !session ? (
             <button
               className="rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
-              onClick={focusRequestForm}
+              onClick={focusBookingForm}
               type="button"
             >
-              Send a request
+              Request booking
             </button>
           ) : null}
         </div>
@@ -763,6 +785,17 @@ function GuideServiceDetailPage({
             </a>
           </div>
         </section>
+        <div id="booking-request-section">
+          <TouristBookingRequest
+            serviceId={service.id}
+            listedPrice={service.price}
+            session={session}
+            authReady={authReady}
+            authUnavailable={authUnavailable}
+            onRetryAuth={onRetryAuth ?? (() => undefined)}
+            onNavigate={onNavigate}
+          />
+        </div>
         <section
           id="service-request-form"
           className="mt-8 border-t border-stone-100 pt-7"

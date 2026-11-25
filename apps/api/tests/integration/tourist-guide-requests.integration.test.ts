@@ -212,7 +212,7 @@ describe("tourist-guide structured request APIs", () => {
     expect(saved.body.request).toMatchObject({
       status: "PENDING",
       service: { id: service.id, title: service.title, revision: 1 },
-      guide: { displayName: "Synthetic GUIDE", isVerified: true },
+      guide: { id: guide.body.user.id, displayName: "Synthetic GUIDE", isVerified: true },
       businessContact: null,
     });
     expect(saved.headers["cache-control"]).toContain("no-store");

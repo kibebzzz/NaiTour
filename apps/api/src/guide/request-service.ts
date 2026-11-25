@@ -27,14 +27,17 @@ export class TouristGuideRequestError extends Error {
   }
 }
 
-type Transaction = Prisma.TransactionClient;
+export type GuideRequestTransaction = Prisma.TransactionClient;
+type Transaction = GuideRequestTransaction;
 
-type EligibleService = {
+export type EligibleService = {
   id: string;
   guide_user_id: string;
   revision: number;
   title: string;
   service_area: string | null;
+  price: string | null;
+  currency: string;
   public_eligible: boolean;
   ineligible_reason: "GUIDE_UNAVAILABLE" | "SERVICE_UNAVAILABLE" | "ATTRACTION_UNAVAILABLE" | null;
 };
@@ -43,6 +46,7 @@ const requestIncludes = {
   tourist: { select: { touristProfile: { select: { displayName: true } } } },
   guide: {
     select: {
+      id: true,
       role: true,
       isActive: true,
       guideProfile: {
@@ -76,6 +80,8 @@ function eligibleServiceSql(serviceId: string) {
     service."revision" AS revision,
     service."title"::text AS title,
     service."service_area"::text AS service_area,
+    service."price"::text AS price,
+    service."currency"::text AS currency,
     (
       account."role" = 'GUIDE'
       AND account."is_active" = TRUE
@@ -111,7 +117,7 @@ function eligibleServiceSql(serviceId: string) {
 `;
 }
 
-async function loadEligibleService(transaction: Transaction, serviceId: string) {
+export async function loadEligibleService(transaction: GuideRequestTransaction, serviceId: string) {
   const rows = await transaction.$queryRaw<EligibleService[]>(eligibleServiceSql(serviceId));
   return rows[0] ?? null;
 }
@@ -297,6 +303,7 @@ function toRequestView(
       serviceArea: record.serviceAreaSnapshot,
     },
     guide: {
+      id: record.guide.id,
       displayName: guideProfile?.displayName ?? "Guide",
       isVerified:
         record.guide.role === "GUIDE" &&

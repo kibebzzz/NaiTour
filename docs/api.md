@@ -375,12 +375,13 @@ activity `PATCH` endpoint.
 
 ## Planned endpoints and functionality
 
-Real availability scheduling, bookings, M-Pesa payments, full messaging/live chat, completed-
-experience reviews, notifications, and audit history are not implemented yet. The bounded
-tourist-to-guide inquiry workflow below is implemented, but it is not a booking or chat system.
+Payment initiation/callbacks, M-Pesa integration, full messaging/live chat, completed-experience
+reviews, notifications, and a unified ADMIN dashboard are not implemented yet. The bounded
+tourist-to-guide inquiry workflow below remains separate from the Phase 8.1 booking foundation.
 Phase 5D.3 service moderation and Phase 5D.4 public service discovery are implemented above.
 
-The API and web application have separate development and build commands.
+The API and web application have separate development and build commands. Formal booking endpoints
+and their lifecycle are documented in [Phase 8.1 formal bookings](#phase-81-formal-bookings).
 
 ## Public attraction map
 
@@ -463,3 +464,53 @@ The following operations require an authenticated `ADMIN` role and manage only t
 Coordinates must be finite, within latitude/longitude bounds, and have no more than six decimal places. Provenance must include an HTTPS URL, publisher, non-future checked date, and facts explicitly supporting both the general attraction location and coordinates. The database enforces the coordinate and provenance checks, unique one-point-per-attraction relationship, an active-coordinate index, and `ON DELETE RESTRICT` for its attraction foreign key. The `20261119120000_general_attraction_locations` migration is additive and has been applied only to `naitour_test`; apply it to another database only through a separately approved Prisma migration deployment.
 
 The batch import utility is `npm run content:general-locations -- --target=naitour_test` for a read-only preview. A write requires `--apply` and the exact target-specific confirmation prompt. It creates points only for existing published attractions in active categories that do not already have a general point or a verified entrance. It rechecks eligibility and duplicates in a serializable transaction and blocks the entire batch if any target is ineligible, so it does not partially write or update tourism records. The reviewed manifest contains five sourced OpenStreetMap general attraction points; in `naitour_dev`, these are active for Giraffe Centre, Karen Blixen Museum, Nairobi National Museum, Nairobi Gallery, and Nairobi Safari Walk. Karura Forest uses its verified Gate A entrance instead. The `20261119120000_general_attraction_locations` migration is deployed to both `naitour_test` and `naitour_dev`; deployment to another database still requires an explicitly approved migration operation.
+
+## Phase 8.1 formal bookings
+
+Bookings are separate records from tourist-to-guide inquiries. An `ACCEPTED` inquiry is only an optional reference on a later booking; it never creates or confirms one. Booking reads and writes are private to the active participant and use `Cache-Control: private, no-store`. Authentication uses the normal Bearer access token and current TOURIST or GUIDE role. Cross-participant IDs return a generic `404`.
+
+| Method | Path                                                  | Access  | Purpose                                                           |
+| ------ | ----------------------------------------------------- | ------- | ----------------------------------------------------------------- |
+| POST   | `/api/v1/tourist/bookings`                            | TOURIST | Request a formal booking for an eligible published service        |
+| GET    | `/api/v1/tourist/bookings`                            | TOURIST | List the caller's bookings with bounded pagination/filter         |
+| GET    | `/api/v1/tourist/bookings/:bookingId`                 | TOURIST | Read one booking owned by the caller                              |
+| POST   | `/api/v1/tourist/bookings/:bookingId/accept-proposal` | TOURIST | Accept the exact current terms version                            |
+| POST   | `/api/v1/tourist/bookings/:bookingId/cancel`          | TOURIST | Cancel an eligible booking while retaining its history            |
+| GET    | `/api/v1/guide/bookings`                              | GUIDE   | List incoming bookings for the caller                             |
+| GET    | `/api/v1/guide/bookings/:bookingId`                   | GUIDE   | Read a booking owned by the caller                                |
+| POST   | `/api/v1/guide/bookings/:bookingId/propose`           | GUIDE   | Propose or revise date, duration, participant count and total KES |
+| POST   | `/api/v1/guide/bookings/:bookingId/decline`           | GUIDE   | Decline a booking awaiting the guide's response                   |
+
+Booking creation requires `serviceId`, a UUID `idempotencyKey`, an ISO 8601 `requestedStartAt` with an explicit timezone/offset at least one hour in the future and within the next year, and `participantCount` from 1 to 10. `sourceRequestId` is optional and is accepted only when it belongs to the same tourist and service and is already `ACCEPTED`. The database protects idempotency, prevents a duplicate active request for the same tourist/service/start, and permits only one booking per source inquiry. Replaying the same key and payload returns the existing booking; reusing the key with changed fields returns `409`.
+
+The service title, revision, area, listed price and KES currency are snapshotted at creation. A null listed service price remains unspecified and is never treated as free. The guide proposes an exact ISO date-time, duration from 15 to 1,440 minutes, participant count from 1 to 10, and a decimal-string total amount with at most two decimal places. The amount is an explicit whole-booking total; it is not inferred from the service's optional listed price. Each proposal increments `termsVersion`. Tourists must accept the latest version, so a revised date, duration, participant count or amount cannot inherit earlier approval.
+
+The lifecycle is `PENDING_GUIDE` → `AWAITING_TOURIST_CONFIRMATION`. A guide response deadline is seven days; a proposal expires after 48 hours. Expiry is reconciled when a participant reads or acts on the booking, without a background scheduler. Acceptance of an explicit `0.00` total changes the booking to `CONFIRMED` only after a per-guide PostgreSQL transaction lock checks for overlapping confirmed times. Acceptance of a positive total changes it to `AWAITING_PAYMENT`; this status is **not confirmed**, and no payment endpoint or success transition exists in Phase 8.1. Payment is unavailable until a later separately reviewed phase. A cancelled, declined, expired, or blocked record remains in history. If current guide/account/service/attraction eligibility is lost, the next participant read or action marks the booking `BLOCKED` with a system event; it is never silently reopened when eligibility returns.
+
+Guide proposal and decision operations require the guide to remain active, currently VERIFIED, and to own a currently published eligible service revision. Linked attractions must still be published in an active category. Tourist/guide identities come from the authenticated session. Response allowlists expose only service and agreed-term snapshots, the other participant's display name, safe event metadata and lifecycle timestamps; they exclude emails, phone numbers, contact sharing data, review notes, identity evidence, storage keys and file paths. No booking endpoint exposes ADMIN operations, refund, payout, messaging or availability-calendar features.
+
+## Phase 8.3 simulated payment foundation
+
+The Phase 8.1 description above refers to the booking foundation before payment support. Phase 8.3 adds a local simulated provider only; it does not connect to Daraja or move real money. Payment endpoints require an authenticated active TOURIST session, derive ownership from the session and booking relationship, and return `Cache-Control: private, no-store` responses. Other roles receive `403`; another tourist's payment is reported as a generic `404`.
+
+| Method | Path                                          | Access  | Purpose                                                  |
+| ------ | --------------------------------------------- | ------- | -------------------------------------------------------- |
+| POST   | `/api/v1/tourist/bookings/:bookingId/payment` | TOURIST | Start or idempotently replay an eligible payment attempt |
+| GET    | `/api/v1/tourist/bookings/:bookingId/payment` | TOURIST | Read the caller's payment for a booking                  |
+| GET    | `/api/v1/tourist/payments/:paymentId`         | TOURIST | Read and reconcile the caller's payment status           |
+
+Initiation accepts only `{ "idempotencyKey": "<UUID>" }`. It is available only after the tourist has accepted the current positive KES proposal and the booking, guide, service revision, linked attraction, and category remain eligible. A free (`KES 0.00`) booking is confirmed through the existing acceptance flow and cannot create a payment. An initiation response is only an acknowledgement and remains `PENDING`; it uses `mode: "SIMULATED"` and excludes provider correlation IDs, provider attempt IDs, idempotency keys, and transaction references.
+
+Payment and attempt amounts are immutable booking-term snapshots stored as PostgreSQL `DECIMAL(12,2)`. A payment is limited to three attempts. Failed and timed-out attempts may be retried with a new idempotency key; repeating a key returns its prior operation. The local provider has no HTTP notification/control route. It is enabled only from the API TypeScript source runtime in development/tests; the compiled `dist` provider refuses mock operations even if `NODE_ENV` is misconfigured. Clients cannot submit an outcome or mark a booking paid.
+
+Only an outcome produced by the provider adapter can settle an attempt. A successful simulated outcome is processed transactionally and confirms the booking only if the same accepted terms and current guide/service eligibility remain valid and the guide schedule is still free under the shared per-guide advisory lock. A late success, lost eligibility, or schedule conflict is retained as `REQUIRES_REVIEW`; it never silently confirms a stale booking. Duplicate provider event IDs are idempotent, and stale failure events do not downgrade success. The payment status history records simulated events and associated booking status transitions without storing raw provider payloads. There is no production callback route, Daraja integration, refund, dispute, or payout.
+
+## Phase 8.4 simulated payment interface and local demonstration
+
+On `/tourist/bookings/:bookingId`, an authenticated TOURIST can start a clearly labelled simulated attempt only after accepting a positive KES quote and while the booking is `AWAITING_PAYMENT`. The page reads the existing private payment endpoints, shows their status, and offers a status refresh. An initiation acknowledgement remains `PENDING`; only the backend's trusted local provider outcome can settle it. `FAILED` and `TIMED_OUT` may be retried only while the backend has attempts remaining (maximum three). `REQUIRES_REVIEW` is not retryable. KES 0.00 free bookings keep their existing confirmation flow and do not show a payment panel. The client stores only a random idempotency key in session storage while a request outcome is uncertain; each retry attempt uses a distinct key. No phone number or other payment detail is requested.
+
+For an academic demo, run `npm run dev:api:mock-demo` in a local PowerShell terminal instead of the ordinary `npm run dev:api`; run the web client separately. This tool is outside the API production build, adds no HTTP control route, requires an explicit development runtime plus a loopback database host and local `naitour_dev`, and binds only to `127.0.0.1`. It lists only synthetic payments for bookings whose tourist and guide accounts use the reserved `@example.test` domain and whose payment was created after that process started. The operator may inspect a pending payment or queue one in-memory `success`, `failure`, or `timeout` outcome by payment UUID. Queueing does not change a database row; the tourist then uses **Refresh Payment Status**, which invokes the ordinary authenticated API and trusted provider processing. The console cannot mark a payment paid directly, and it rejects production/test/other-database targets. The outcome queue disappears when the process stops. These results are DEMO/SIMULATED only and are not M-Pesa transactions.
+
+Run `node --experimental-strip-types tools/local/mock-payment-demo.ts --self-test` to verify the command parser and environment guards without opening a socket or connecting to a database.
+
+The free-booking overlap check serializes confirmations per guide with a transaction-scoped PostgreSQL advisory lock and then queries stored confirmed intervals. Future payment processing must acquire the same guide lock and recheck/reserve the interval before treating any paid booking as confirmed. `AWAITING_PAYMENT` does not hold a schedule in this release.

@@ -7,6 +7,8 @@ import GuideDiscoveryPage from "./views/Guides.tsx";
 import GuideServiceDiscoveryPage from "./views/GuideServiceDiscovery.tsx";
 import TouristRequestsPage from "./views/TouristRequests.tsx";
 import GuideRequestsPage from "./views/GuideRequests.tsx";
+import TouristBookingsPage from "./views/TouristBookings.tsx";
+import GuideBookingsPage from "./views/GuideBookings.tsx";
 import ThemeControl from "./components/ThemeControl.tsx";
 import {
   authenticate,
@@ -37,6 +39,7 @@ const guideDashboardDestinations = [
   { label: "Business Contact", href: "/guide/contact" },
   { label: "My Services", href: "/guide/services" },
   { label: "Incoming Requests", href: "/guide/requests" },
+  { label: "Incoming Bookings", href: "/guide/bookings" },
 ] as const;
 
 function guideDestinationIsActive(currentPath: string, href: string) {
@@ -280,13 +283,22 @@ function SiteHeader({
             </div>
           )}
           {session?.user.role === "TOURIST" && (
-            <button
-              className="text-sm font-semibold text-teal-800 hover:text-teal-900"
-              onClick={() => onNavigate("/tourist/requests")}
-              type="button"
-            >
-              My requests
-            </button>
+            <>
+              <button
+                className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+                onClick={() => onNavigate("/tourist/requests")}
+                type="button"
+              >
+                My requests
+              </button>
+              <button
+                className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+                onClick={() => onNavigate("/tourist/bookings")}
+                type="button"
+              >
+                My Bookings
+              </button>
+            </>
           )}
         </nav>
         <div className="flex items-center gap-2">
@@ -375,13 +387,22 @@ function SiteHeader({
           </button>
         )}
         {session?.user.role === "TOURIST" && (
-          <button
-            className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
-            onClick={() => onNavigate("/tourist/requests")}
-            type="button"
-          >
-            My requests
-          </button>
+          <>
+            <button
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
+              onClick={() => onNavigate("/tourist/requests")}
+              type="button"
+            >
+              My requests
+            </button>
+            <button
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-teal-800"
+              onClick={() => onNavigate("/tourist/bookings")}
+              type="button"
+            >
+              My Bookings
+            </button>
+          </>
         )}
       </nav>
       {session?.user.role === "GUIDE" && (
@@ -559,6 +580,8 @@ function App() {
   const guideServiceDetailMatch = path.match(/^\/services\/([^/]+)$/);
   const touristRequestMatch = path.match(/^\/tourist\/requests(?:\/([^/]+))?$/);
   const guideRequestMatch = path.match(/^\/guide\/requests(?:\/([^/]+))?$/);
+  const touristBookingMatch = path.match(/^\/tourist\/bookings(?:\/([^/]+))?$/);
+  const guideBookingMatch = path.match(/^\/guide\/bookings(?:\/([^/]+))?$/);
   const retryProtectedSession = () => {
     if (crossTabStatus === "error") retryCrossTabSessionSync();
     else void retrySessionRestore();
@@ -871,6 +894,36 @@ function App() {
                 key={`${session?.user.id ?? "guest"}:${guideRequestMatch[1] ?? "list"}`}
                 onNavigate={navigate}
                 requestId={guideRequestMatch[1]}
+              />
+            </WorkspaceGate>
+          ) : touristBookingMatch ? (
+            <WorkspaceGate
+              requiredRole="TOURIST"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <TouristBookingsPage
+                key={`${session?.user.id ?? "guest"}:${touristBookingMatch[1] ?? "list"}`}
+                onNavigate={navigate}
+                bookingId={touristBookingMatch[1]}
+              />
+            </WorkspaceGate>
+          ) : guideBookingMatch ? (
+            <WorkspaceGate
+              requiredRole="GUIDE"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <GuideBookingsPage
+                key={`${session?.user.id ?? "guest"}:${guideBookingMatch[1] ?? "list"}`}
+                onNavigate={navigate}
+                bookingId={guideBookingMatch[1]}
               />
             </WorkspaceGate>
           ) : path === "/guide/services" ? (

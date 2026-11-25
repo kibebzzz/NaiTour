@@ -252,9 +252,11 @@ and bulk downloads or prefetching are prohibited.
 
 ## Planned for later phases
 
-Real availability scheduling, bookings, payments, messaging, reviews, notifications, and broader
-audit records remain deferred to their respective roadmap phases. Guide-owned service drafts,
-ADMIN moderation, and public service discovery are implemented in the Phase 5D section above.
+Daraja integration, refunds, payouts, messaging, reviews, notifications, and the unified ADMIN
+dashboard remain deferred to their respective roadmap phases. Phase 8.3 adds a local mock payment
+foundation without real transactions. The Phase 8.1 booking foundation is described below.
+Guide-owned service drafts, ADMIN moderation, and public service discovery are implemented in the
+Phase 5D section above.
 
 ## Initial cross-cutting decisions
 
@@ -262,14 +264,108 @@ ADMIN moderation, and public service discovery are implemented in the Phase 5D s
 - Messaging will use authenticated request/response APIs, not WebSockets. A conversation belongs
   to one tourist and one approved guide and may be linked to a booking later. Every operation must
   verify the caller is one of those participants.
-- Availability begins with explicit windows. Booking acceptance must check overlaps inside a
-  database transaction and use an appropriate database constraint to prevent conflicting accepted
-  bookings.
+- Booking confirmation checks for overlapping guide schedules inside a database transaction using
+  a per-guide PostgreSQL advisory lock. Simulated paid-booking confirmation reuses that lock and
+  rechecks the interval at settlement.
 - Guide verification documents must use private storage and authorized access only.
-- Booking and payment state remain separate. Payment begins only after booking acceptance; Daraja
-  callbacks are validated and processed idempotently, with reconciliation support.
+- Booking and payment state remain separate. Payment begins only after the tourist accepts the
+  current positive booking terms. A future Daraja adapter must independently verify callbacks and
+  reconcile idempotently; no Daraja callback exists in the current implementation.
+
+## Phase 8.1 booking foundation
+
+`Booking` is separate from `TouristGuideRequest`. An accepted inquiry can be referenced when a
+tourist starts a booking, but acceptance itself does not create a booking, reserve time, or imply a
+confirmation. Booking records link the authenticated TOURIST and GUIDE, an eligible published
+`GuideService`, and an optional accepted inquiry. Restrictive foreign keys preserve participants,
+service ownership, inquiry source, and append-only transition history. Service title/revision/area,
+the service's optional listed price, KES currency, participant count, requested time, and each
+guide-proposed terms version are snapshotted.
+
+The lifecycle is `PENDING_GUIDE` → `AWAITING_TOURIST_CONFIRMATION`. The guide must be active and
+currently VERIFIED and the service must still be publicly eligible to propose a date, positive
+duration, participant count, and an explicit whole-booking KES total. The tourist accepts a specific
+terms version. A zero total may become `CONFIRMED` after an overlap check; a positive total becomes
+`AWAITING_PAYMENT` and is **not confirmed**. Phase 8.1 contains no payment initiation or success
+transition. A revised offer increments `termsVersion`, so it always needs fresh tourist approval.
+Unanswered guide requests expire after seven days and tourist-facing proposals after 48 hours;
+expiry is lazily reconciled on participant access because no background scheduler is introduced.
+
+The booking API revalidates current user, guide verification, service revision/publication, and
+linked-attraction/category eligibility for creation and guide proposal/tourist acceptance. Lost
+eligibility transitions an active or confirmed record to `BLOCKED` with a system event on the next
+participant read or action. Blocked history is not silently restored if eligibility later returns.
+Participant reads are owner-scoped and use explicit serializers; event views omit actor IDs and
+responses never include private account contacts, reviewer notes, identity documents, storage keys,
+or filesystem paths. Creation requires a UUID idempotency key; database unique constraints prevent
+duplicate retries, duplicate active same-time tourist/service requests, and multiple bookings for
+one inquiry.
+
+Concurrent free confirmations are serialized by a transaction-scoped PostgreSQL advisory lock
+hashed per guide. Under `READ COMMITTED`, the schedule-overlap query after a lock wait sees the
+previous confirmation. The API uses conditional status/version updates, restrictive foreign keys,
+and append-only event inserts in the same transaction. `AWAITING_PAYMENT` does not hold the
+schedule; Phase 8.3 settlement acquires the same per-guide lock and rechecks for conflicts before a
+paid booking can become confirmed.
+
+The additive migration `20261124140000_booking_foundation` adds booking/event enums and tables,
+indexes, partial duplicate protection, bounded-value and transition-shape checks, and restrictive
+foreign keys. It does not alter existing users, inquiries, guides, services, tourism data, or
+authentication sessions. It has been applied only through the guarded runner to local
+`naitour_test`; `naitour_dev` remains on its existing migration state. No frontend, payment provider,
+external infrastructure, or paid service is introduced in Phase 8.1.
 
 See [API conventions](./api.md) for the initial REST boundary.
+
+## Phase 8.3 payment foundation
+
+The additive `20261125120000_payment_foundation` migration adds a single `Payment` per booking,
+bounded `PaymentAttempt` records, and append-only `PaymentEvent` history. Amounts are copied from the
+latest tourist-accepted booking proposal into `DECIMAL(12,2)` KES snapshots; provider references and
+idempotency identifiers are unique, attempts are capped at three, and successful attempts have a
+partial unique index. Restrictive foreign keys retain the associated booking, attempt, actor, and
+payment history. A booking `payment_confirmed_at` timestamp and revised shape constraint allow a
+positive KES booking to become confirmed only after settlement; existing free booking confirmations
+remain valid. No existing booking, user, guide, tourism record, or session is rewritten by the
+migration.
+
+Only the owning TOURIST can initiate a payment, and only for an `AWAITING_PAYMENT` booking whose
+latest proposal they accepted. Initiation rechecks the active tourist, current guide verification,
+published service revision, and linked attraction/category inside a transaction. Initiation itself
+leaves both payment and booking pending. A local mock adapter produces explicitly simulated,
+trusted outcomes; its control is an in-process development/test helper, not an HTTP endpoint, and
+the adapter refuses to operate in production. There are no credentials, provider payloads, or
+transaction references in public API responses. Payment responses are private and no-store.
+
+Outcome processing locks the booking, payment, and attempt and uses conditional status/terms checks.
+Only provider-adapter outcomes can reach the settlement function. Provider event IDs make duplicate
+notifications idempotent; late or stale success is retained as `REQUIRES_REVIEW`. For a valid success,
+settlement locks the guide schedule with the same advisory lock used for free confirmations. A lost
+eligibility or time conflict prevents confirmation and preserves the payment outcome for review.
+The timeout, retry, and event history remain available for later reconciliation. The migration was
+applied only to guarded local `naitour_test`; no change was made to `naitour_dev`. Phase 8.3 did not
+include Daraja, live payment, refund, dispute, or guide payout.
+
+## Phase 8.4 simulated payment demonstration
+
+The tourist booking detail page now provides an authenticated UI for an accepted, positive KES
+quote in `AWAITING_PAYMENT`. It uses the existing no-store payment API and displays the backend
+status without treating initiation as settlement. Free bookings remain outside the payment flow;
+failed and timed-out attempts can be retried only within the backend's three-attempt rule. The page
+keeps successful simulated status visible after the backend refreshes a booking to `CONFIRMED`.
+Payment data remains session-scoped and no payment credentials or phone numbers are requested.
+
+The academic demonstration uses `tools/local/mock-payment-demo.ts`, which is not part of the API
+production TypeScript build and is not imported by the production server. Its dedicated
+`npm run dev:api:mock-demo` entrypoint requires an explicit development runtime, verifies the
+connected database is local `naitour_dev`, and listens only on `127.0.0.1`. It exposes no HTTP
+outcome endpoint. The local operator console performs read-only payment lookups limited to
+bookings with synthetic `@example.test` tourist and guide accounts and queues outcomes in the same
+API process's in-memory trusted mock provider. The normal authenticated tourist status endpoint
+then processes the queued outcome under the existing transactional eligibility, terms, idempotency,
+and schedule checks. The queue is lost when the process stops; no direct database status update or
+actual money movement is involved. The compiled `dist` provider refuses mock operations even if
+`NODE_ENV` is misconfigured, and production API execution does not include the operator entrypoint.
 
 ## Phase 4B maps and nearby discovery
 

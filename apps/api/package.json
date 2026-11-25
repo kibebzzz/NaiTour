@@ -24,7 +24,8 @@
     "content:locations:apply:dev": "node --experimental-strip-types src/scripts/apply-dev-location-corrections.ts",
     "content:locations:verify:dev": "node --experimental-strip-types src/scripts/verify-dev-location-corrections.ts",
     "test": "vitest run src",
-    "test:integration": "node scripts/run-test-database.mjs integration"
+    "test:integration": "node scripts/run-test-database.mjs integration",
+    "test:integration:payments": "node scripts/run-test-database.mjs integration-payments"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

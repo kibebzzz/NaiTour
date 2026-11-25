@@ -98,6 +98,8 @@ if (mode === "migrate") {
     "tests/integration/admin-guide-services.integration.test.ts",
     "tests/integration/public-guide-services.integration.test.ts",
     "tests/integration/tourist-guide-requests.integration.test.ts",
+    "tests/integration/tourist-guide-bookings.integration.test.ts",
+    "tests/integration/tourist-payments.integration.test.ts",
     "tests/integration/public-guides.integration.test.ts",
     "tests/integration/tourism.integration.test.ts",
     "tests/integration/tourism-import.integration.test.ts",
@@ -106,6 +108,22 @@ if (mode === "migrate") {
     "tests/integration/tourism-entrances.integration.test.ts",
     "tests/integration/tourism-general-locations.integration.test.ts",
   ];
+} else if (mode === "integration-bookings") {
+  executable = resolve(apiDirectory, "../../node_modules/vitest/vitest.mjs");
+  argumentsForCommand = [
+    executable,
+    "run",
+    "--no-file-parallelism",
+    "tests/integration/tourist-guide-bookings.integration.test.ts",
+  ];
+} else if (mode === "integration-payments") {
+  executable = resolve(apiDirectory, "../../node_modules/vitest/vitest.mjs");
+  argumentsForCommand = [
+    executable,
+    "run",
+    "--no-file-parallelism",
+    "tests/integration/tourist-payments.integration.test.ts",
+  ];
 } else if (mode === "locations") {
   executable = process.execPath;
   argumentsForCommand = [
@@ -113,7 +131,9 @@ if (mode === "migrate") {
     "src/scripts/apply-test-location-corrections.ts",
   ];
 } else {
-  safeFailure("Use mode create, migrate, status, integration, or locations.");
+  safeFailure(
+    "Use mode create, migrate, status, integration, integration-bookings, integration-payments, or locations.",
+  );
   process.exit(1);
 }
 

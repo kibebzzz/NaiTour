@@ -6,7 +6,7 @@ import {
   type TouristGuideRequest,
   type TouristGuideRequestStatus,
 } from "../api/tourist-guide-requests.ts";
-import { canCancelTouristRequest } from "./request-ux.ts";
+import { canCancelTouristRequest, touristRequestExplorePaths } from "./request-ux.ts";
 
 type Props = { onNavigate: (path: string) => void; requestId?: string };
 const statuses: TouristGuideRequestStatus[] = ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED"];
@@ -146,6 +146,8 @@ function TouristRequestDetail({ requestId, onNavigate }: Props & { requestId: st
     }
   }
 
+  const explorePaths = request ? touristRequestExplorePaths(request) : null;
+
   return (
     <main className="mx-auto max-w-4xl px-5 py-10 sm:px-8 sm:py-14">
       <button
@@ -220,6 +222,50 @@ function TouristRequestDetail({ requestId, onNavigate }: Props & { requestId: st
                 agree any details directly before making plans.
               </p>
             )}
+            <section
+              className="mt-6 rounded-2xl border border-teal-200 bg-teal-50 p-5"
+              aria-labelledby="request-explore-title"
+            >
+              <h2 id="request-explore-title" className="font-bold text-teal-950">
+                Continue exploring
+              </h2>
+              <p className="mt-1 text-sm leading-6 text-teal-900">
+                Visit the current public service and guide pages. An earlier inquiry response does
+                not guarantee that either listing is still available.
+              </p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                {explorePaths?.servicePath ? (
+                  <a
+                    className="inline-flex min-h-11 items-center justify-center rounded-xl bg-teal-800 px-4 py-2.5 font-semibold text-white transition hover:bg-teal-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+                    href={explorePaths.servicePath}
+                    onClick={(event) =>
+                      navigateRequestLink(event, explorePaths.servicePath!, onNavigate)
+                    }
+                  >
+                    View Service
+                  </a>
+                ) : (
+                  <p className="rounded-xl border border-teal-200 px-4 py-2.5 text-sm text-teal-900">
+                    Service link unavailable
+                  </p>
+                )}
+                {explorePaths?.guidePath ? (
+                  <a
+                    className="inline-flex min-h-11 items-center justify-center rounded-xl border border-teal-800 px-4 py-2.5 font-semibold text-teal-950 transition hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-800"
+                    href={explorePaths.guidePath}
+                    onClick={(event) =>
+                      navigateRequestLink(event, explorePaths.guidePath!, onNavigate)
+                    }
+                  >
+                    View Guide Profile
+                  </a>
+                ) : (
+                  <p className="rounded-xl border border-teal-200 px-4 py-2.5 text-sm text-teal-900">
+                    Guide profile link unavailable
+                  </p>
+                )}
+              </div>
+            </section>
             {canCancelTouristRequest(request.status) ? (
               <button
                 className="mt-6 rounded-xl border border-rose-300 px-4 py-2.5 font-semibold text-rose-800 hover:bg-rose-50 disabled:opacity-60"
@@ -242,6 +288,17 @@ function TouristRequestDetail({ requestId, onNavigate }: Props & { requestId: st
       )}
     </main>
   );
+}
+
+function navigateRequestLink(
+  event: React.MouseEvent<HTMLAnchorElement>,
+  path: string,
+  onNavigate: Props["onNavigate"],
+) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    return;
+  event.preventDefault();
+  onNavigate(path);
 }
 
 function TouristRequestList({ onNavigate }: Props) {

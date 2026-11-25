@@ -7,6 +7,7 @@ import {
   canGuideClarifyRequest,
   canGuideRespondToRequest,
   preferredDateBounds,
+  touristRequestExplorePaths,
 } from "../src/views/request-ux.ts";
 
 describe("request pages and account boundaries", () => {
@@ -37,6 +38,23 @@ describe("request pages and account boundaries", () => {
     });
   });
 
+  it("builds the exact public service and guide routes and omits missing destinations", () => {
+    const request = {
+      service: { id: "b12c999a-f1da-4d28-9e5b-0903d01fb855" },
+      guide: { id: "c12c999a-f1da-4d28-9e5b-0903d01fb855" },
+    };
+    for (const status of ["PENDING", "ACCEPTED", "DECLINED", "CANCELLED"] as const) {
+      assert.deepEqual(touristRequestExplorePaths({ ...request, status }), {
+        servicePath: `/services/${request.service.id}`,
+        guidePath: `/guides/${request.guide.id}`,
+      });
+    }
+    assert.deepEqual(touristRequestExplorePaths({ service: { id: null }, guide: { id: null } }), {
+      servicePath: null,
+      guidePath: null,
+    });
+  });
+
   it("wires private request views behind role-aware routes and makes contact scope clear", async () => {
     const app = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
     const serviceDetail = await readFile(
@@ -61,6 +79,24 @@ describe("request pages and account boundaries", () => {
     assert.match(guideView, /tourist\?\.displayName/);
     assert.doesNotMatch(guideView, /tourist\.email|tourist\.phone/);
     assert.match(touristView, /request\.businessContact/);
+    assert.match(touristView, /Continue exploring/);
+    assert.match(touristView, /href=\{explorePaths\.servicePath\}/);
+    assert.match(touristView, /href=\{explorePaths\.guidePath\}/);
+    assert.match(touristView, /Service link unavailable/);
+    assert.match(touristView, /Guide profile link unavailable/);
+    assert.ok(touristView.indexOf("Continue exploring") < touristView.indexOf("Cancel request"));
+    assert.match(
+      touristView,
+      /earlier inquiry response does\s+not guarantee that either listing is still available/,
+    );
+    assert.ok(
+      app.includes(String.raw`const guideDetailMatch = path.match(/^\/guides\/([^/]+)$/);`),
+    );
+    assert.ok(
+      app.includes(
+        String.raw`const guideServiceDetailMatch = path.match(/^\/services\/([^/]+)$/);`,
+      ),
+    );
     assert.match(application, /does not copy your private account\s+phone number/);
     assert.match(application, /Off by default/);
     assert.match(application, /Public makes it visible to anyone/i);
@@ -105,6 +141,7 @@ describe("request pages and account boundaries", () => {
       ["Business Contact", "/guide/contact"],
       ["My Services", "/guide/services"],
       ["Incoming Requests", "/guide/requests"],
+      ["Incoming Bookings", "/guide/bookings"],
     ]);
     assert.ok(desktopNavigation);
     assert.match(desktopNavigation, /Guide Dashboard/);
@@ -133,9 +170,12 @@ describe("request pages and account boundaries", () => {
       "/guide/contact",
       "/guide/services",
       "/guide/requests",
+      "/guide/bookings",
     ]) {
       assert.ok(app.includes(`href: "${route}"`));
     }
+    assert.match(app, /onNavigate\("\/tourist\/bookings"\)/);
+    assert.match(app, /My Bookings/);
   });
 
   it("routes service details with the restored account and exposes the request form action", async () => {

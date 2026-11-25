@@ -24,6 +24,7 @@ afterEach(() => {
 const ids = {
   request: "a12c999a-f1da-4d28-9e5b-0903d01fb855",
   service: "b12c999a-f1da-4d28-9e5b-0903d01fb855",
+  guide: "c12c999a-f1da-4d28-9e5b-0903d01fb855",
 };
 const touristSession: AuthSession = {
   accessToken: "memory-only-tourist-token",
@@ -56,7 +57,7 @@ const requestResponse = {
     revision: 3,
     serviceArea: "Nairobi CBD",
   },
-  guide: { displayName: "Local Guide", isVerified: true },
+  guide: { id: ids.guide, displayName: "Local Guide", isVerified: true },
   cancellationMessage: null,
   events: [
     {
@@ -119,6 +120,8 @@ describe("tourist-guide request API client", () => {
     });
     assert.equal(authorization, "Bearer memory-only-tourist-token");
     assert.equal(created.id, ids.request);
+    assert.equal(created.service.id, ids.service);
+    assert.equal(created.guide.id, ids.guide);
     assert.equal("privateReviewerNote" in created, false);
     assert.equal("businessContact" in created && created.businessContact, null);
   });
@@ -157,6 +160,21 @@ describe("tourist-guide request API client", () => {
     const guideList = await fetchGuideRequests({ page: 1, pageSize: 10, status: "PENDING" });
     assert.equal(guideList.requests[0]?.tourist?.displayName, "Tourist");
     assert.equal((await fetchGuideRequest(ids.request)).tourist?.displayName, "Tourist");
+  });
+
+  it("keeps historical inquiries readable when a public destination ID is unavailable", async () => {
+    setAuthSession(touristSession);
+    globalThis.fetch = async () =>
+      jsonResponse({
+        request: {
+          ...requestResponse,
+          service: { ...requestResponse.service, id: null },
+          guide: { ...requestResponse.guide, id: undefined },
+        },
+      });
+    const result = await fetchTouristRequest(ids.request);
+    assert.equal(result.service.id, null);
+    assert.equal(result.guide.id, null);
   });
 
   it("sends cancellation and guide decisions using the implemented action payloads", async () => {

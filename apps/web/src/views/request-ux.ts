@@ -11,6 +11,16 @@ export function canCancelTouristRequest(status: TouristGuideRequestStatus) {
   return status === "PENDING" || status === "ACCEPTED";
 }
 
+export function touristRequestExplorePaths(request: {
+  service: { id: string | null };
+  guide: { id: string | null };
+}) {
+  return {
+    servicePath: request.service.id ? `/services/${encodeURIComponent(request.service.id)}` : null,
+    guidePath: request.guide.id ? `/guides/${encodeURIComponent(request.guide.id)}` : null,
+  };
+}
+
 export function canGuideRespondToRequest(status: TouristGuideRequestStatus) {
   return status === "PENDING";
 }
