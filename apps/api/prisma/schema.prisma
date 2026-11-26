@@ -229,9 +229,26 @@ model User {
   guideBookings           Booking[]                   @relation("BookingGuide")
   bookingEvents           BookingEvent[]              @relation("BookingEventActor")
   paymentEvents           PaymentEvent[]              @relation("PaymentEventActor")
+  adminAuditEvents        AdminAuditEvent[]           @relation("AdminAuditActor")
 
   @@index([role, isActive])
   @@map("users")
+}
+
+model AdminAuditEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String   @map("actor_user_id") @db.Uuid
+  action      String   @db.VarChar(64)
+  targetType  String   @map("target_type") @db.VarChar(64)
+  targetId    String   @map("target_id") @db.VarChar(128)
+  reason      String?  @db.VarChar(500)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  actor       User     @relation("AdminAuditActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([createdAt(sort: Desc)], map: "admin_audit_events_created_idx")
+  @@index([targetType, targetId, createdAt(sort: Desc)], map: "admin_audit_events_target_created_idx")
+  @@index([actorUserId, createdAt(sort: Desc)], map: "admin_audit_events_actor_created_idx")
+  @@map("admin_audit_events")
 }
 
 model AuthSession {

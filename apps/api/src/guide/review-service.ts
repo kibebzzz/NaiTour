@@ -1,5 +1,6 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import { prisma } from "../db/prisma.ts";
+import { writeAdminAuditEvent } from "../admin/audit.ts";
 import { cancelOpenRequestsForGuide } from "./request-service.ts";
 import { guideApplicationSubmissionSchema } from "./application-schemas.ts";
 import {
@@ -548,6 +549,17 @@ export async function reviewGuideDocument(
       },
     });
     if (!document) conflict("DOCUMENT_NOT_PENDING");
+    const accessAudit = await transaction.adminAuditEvent.findFirst({
+      where: {
+        actorUserId,
+        targetType: "GUIDE_VERIFICATION_DOCUMENT",
+        targetId: documentId,
+        action: "PRIVATE_GUIDE_DOCUMENT_ACCESSED",
+        createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    if (!accessAudit) conflict("EVIDENCE_ACCESS_REQUIRED");
     const now = new Date();
     const reviewed = await transaction.guideVerificationDocument.updateMany({
       where: {
@@ -566,6 +578,13 @@ export async function reviewGuideDocument(
       },
     });
     if (reviewed.count !== 1) conflict();
+
+    await writeAdminAuditEvent(transaction, {
+      actorUserId,
+      action: decision === "APPROVED" ? "GUIDE_DOCUMENT_APPROVED" : "GUIDE_DOCUMENT_REJECTED",
+      targetType: "GUIDE_VERIFICATION_DOCUMENT",
+      targetId: documentId,
+    });
 
     if (
       decision === "REJECTED" &&
@@ -626,6 +645,17 @@ export async function reviewGuidePhoto(
       select: { id: true },
     });
     if (!photo) conflict("PHOTO_NOT_PENDING");
+    const accessAudit = await transaction.adminAuditEvent.findFirst({
+      where: {
+        actorUserId,
+        targetType: "GUIDE_PROFILE_PHOTO",
+        targetId: photoId,
+        action: "PRIVATE_GUIDE_PHOTO_ACCESSED",
+        createdAt: { gte: new Date(Date.now() - 15 * 60 * 1000) },
+      },
+      select: { id: true },
+    });
+    if (!accessAudit) conflict("EVIDENCE_ACCESS_REQUIRED");
     const now = new Date();
     const reviewed = await transaction.guideProfilePhotoAsset.updateMany({
       where: {
@@ -644,6 +674,12 @@ export async function reviewGuidePhoto(
       },
     });
     if (reviewed.count !== 1) conflict();
+    await writeAdminAuditEvent(transaction, {
+      actorUserId,
+      action: decision === "APPROVED" ? "GUIDE_PHOTO_APPROVED" : "GUIDE_PHOTO_REJECTED",
+      targetType: "GUIDE_PROFILE_PHOTO",
+      targetId: photoId,
+    });
     if (decision === "APPROVED") {
       const updated = await transaction.guideProfile.updateMany({
         where: { userId: guideUserId },

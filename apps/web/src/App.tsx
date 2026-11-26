@@ -9,7 +9,13 @@ import TouristRequestsPage from "./views/TouristRequests.tsx";
 import GuideRequestsPage from "./views/GuideRequests.tsx";
 import TouristBookingsPage from "./views/TouristBookings.tsx";
 import GuideBookingsPage from "./views/GuideBookings.tsx";
+import AdminDashboardPage from "./views/AdminDashboard.tsx";
+import AdminModerationPage from "./views/AdminModeration.tsx";
+import AdminTourismPage from "./views/AdminTourism.tsx";
+import AdminUsersPage from "./views/AdminUsers.tsx";
+import AdminOversightPage from "./views/AdminOversight.tsx";
 import ThemeControl from "./components/ThemeControl.tsx";
+import { resolveWorkspaceAccess } from "./auth/workspace-access.ts";
 import {
   authenticate,
   getCrossTabSessionStatus,
@@ -32,7 +38,8 @@ import {
 
 const MapDiscovery = lazy(() => import("./views/MapDiscovery.tsx"));
 
-type Role = "TOURIST" | "GUIDE";
+type Role = "TOURIST" | "GUIDE" | "ADMIN";
+type RegistrationRole = "TOURIST" | "GUIDE";
 
 const guideDashboardDestinations = [
   { label: "My Profile", href: "/guide/application" },
@@ -63,14 +70,20 @@ function WorkspaceGate({
   onRetry: () => void;
   children: ReactNode;
 }) {
-  if (authStatus === "restoring" || crossTabStatus === "syncing") {
+  const access = resolveWorkspaceAccess(
+    requiredRole,
+    session?.user.role ?? null,
+    authStatus,
+    crossTabStatus,
+  );
+  if (access === "loading") {
     return (
       <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8" role="status">
         Restoring your secure session…
       </main>
     );
   }
-  if (authStatus === "error" || crossTabStatus === "error") {
+  if (access === "retry") {
     return (
       <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
         <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
@@ -90,18 +103,18 @@ function WorkspaceGate({
       </main>
     );
   }
-  if (session?.user.role === requiredRole) return children;
+  if (access === "allowed") return children;
+  const roleLabel =
+    requiredRole === "TOURIST" ? "tourist" : requiredRole === "GUIDE" ? "guide" : "administrator";
   return (
     <main className="mx-auto max-w-3xl px-5 py-12 sm:px-8">
       <section className="rounded-3xl bg-white p-7 shadow-sm sm:p-10">
         <p className="text-sm font-semibold uppercase tracking-[0.16em] text-teal-800">
           Private workspace
         </p>
-        <h1 className="mt-3 text-3xl font-bold">
-          Sign in as a {requiredRole === "TOURIST" ? "tourist" : "guide"}
-        </h1>
+        <h1 className="mt-3 text-3xl font-bold">Sign in as a {roleLabel}</h1>
         <p className="mt-3 leading-7 text-stone-600">
-          This area is available only to the account owner.{" "}
+          This area is available only to an authenticated {roleLabel} account.{" "}
           {session
             ? `Your current account is ${session.user.role.toLowerCase()}; sign out first, then sign in with the appropriate account.`
             : "Sign in to continue."}
@@ -300,6 +313,15 @@ function SiteHeader({
               </button>
             </>
           )}
+          {session?.user.role === "ADMIN" && (
+            <button
+              className="text-sm font-semibold text-teal-800 hover:text-teal-900"
+              onClick={() => onNavigate("/admin")}
+              type="button"
+            >
+              Admin Dashboard
+            </button>
+          )}
         </nav>
         <div className="flex items-center gap-2">
           {session ? (
@@ -404,6 +426,15 @@ function SiteHeader({
             </button>
           </>
         )}
+        {session?.user.role === "ADMIN" && (
+          <button
+            className="shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-semibold text-teal-800"
+            onClick={() => onNavigate("/admin")}
+            type="button"
+          >
+            Admin Dashboard
+          </button>
+        )}
       </nav>
       {session?.user.role === "GUIDE" && (
         <nav
@@ -443,7 +474,7 @@ function App() {
   const [mode, setMode] = useState<"login" | "register">(
     window.location.pathname === "/register" ? "register" : "login",
   );
-  const [role, setRole] = useState<Role>("TOURIST");
+  const [role, setRole] = useState<RegistrationRole>("TOURIST");
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -535,7 +566,7 @@ function App() {
     setIsSubmitting(true);
     try {
       const isRegistering = mode === "register";
-      await authenticate(
+      const authenticatedSession = await authenticate(
         mode,
         isRegistering
           ? { displayName, email, password, role, ...(role === "GUIDE" && bio ? { bio } : {}) }
@@ -543,6 +574,7 @@ function App() {
       );
       setAuthStatus("ready");
       setPassword("");
+      if (!isRegistering && authenticatedSession.user.role === "ADMIN") navigate("/admin");
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Unable to reach the NaiTour API.");
     } finally {
@@ -582,6 +614,8 @@ function App() {
   const guideRequestMatch = path.match(/^\/guide\/requests(?:\/([^/]+))?$/);
   const touristBookingMatch = path.match(/^\/tourist\/bookings(?:\/([^/]+))?$/);
   const guideBookingMatch = path.match(/^\/guide\/bookings(?:\/([^/]+))?$/);
+  const adminGuideModerationMatch = path.match(/^\/admin\/guides(?:\/([^/]+))?$/);
+  const adminServiceModerationMatch = path.match(/^\/admin\/services(?:\/([^/]+))?$/);
   const retryProtectedSession = () => {
     if (crossTabStatus === "error") retryCrossTabSessionSync();
     else void retrySessionRestore();
@@ -683,6 +717,15 @@ function App() {
                       </button>
                     </>
                   )}
+                  {session.user.role === "ADMIN" && (
+                    <button
+                      className="mt-3 w-fit rounded-xl bg-teal-800 px-5 py-3 font-semibold text-white transition hover:bg-teal-900"
+                      onClick={() => navigate("/admin")}
+                      type="button"
+                    >
+                      Open Admin Dashboard
+                    </button>
+                  )}
                 </div>
               </section>
             </div>
@@ -767,7 +810,7 @@ function App() {
                         Account type
                         <select
                           className="mt-2 w-full rounded-xl border border-stone-300 bg-white px-4 py-3 outline-none focus:border-teal-700 focus:ring-2 focus:ring-teal-700/15"
-                          onChange={(event) => setRole(event.target.value as Role)}
+                          onChange={(event) => setRole(event.target.value as RegistrationRole)}
                           value={role}
                         >
                           <option value="TOURIST">Tourist</option>
@@ -856,6 +899,61 @@ function App() {
             <GuideDiscoveryPage guideId={guideDetailMatch[1]} onNavigate={navigate} />
           ) : path === "/services" ? (
             <GuideServiceDiscoveryPage onNavigate={navigate} search={search} />
+          ) : adminGuideModerationMatch || adminServiceModerationMatch ? (
+            <WorkspaceGate
+              requiredRole="ADMIN"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <AdminModerationPage route={path} onNavigate={navigate} />
+            </WorkspaceGate>
+          ) : path === "/admin/tourism" ? (
+            <WorkspaceGate
+              requiredRole="ADMIN"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <AdminTourismPage onNavigate={navigate} />
+            </WorkspaceGate>
+          ) : path === "/admin/users" ? (
+            <WorkspaceGate
+              requiredRole="ADMIN"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <AdminUsersPage onNavigate={navigate} />
+            </WorkspaceGate>
+          ) : path === "/admin/oversight" ? (
+            <WorkspaceGate
+              requiredRole="ADMIN"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <AdminOversightPage onNavigate={navigate} />
+            </WorkspaceGate>
+          ) : path === "/admin" ? (
+            <WorkspaceGate
+              requiredRole="ADMIN"
+              session={session}
+              authStatus={authStatus}
+              crossTabStatus={crossTabStatus}
+              onNavigate={navigate}
+              onRetry={retryProtectedSession}
+            >
+              <AdminDashboardPage onNavigate={navigate} />
+            </WorkspaceGate>
           ) : guideServiceDetailMatch ? (
             <GuideServiceDiscoveryPage
               key={`${session?.user.id ?? "guest"}:${guideServiceDetailMatch[1]}`}

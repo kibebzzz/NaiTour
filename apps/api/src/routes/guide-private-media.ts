@@ -5,7 +5,11 @@ import { z } from "zod";
 import { authenticate } from "../middleware/authenticate.ts";
 import { authorizeRoles } from "../middleware/authorize-roles.ts";
 import { guideVerificationDocumentTypes } from "../storage/private-media.ts";
-import { LocalPrivateStorage, type PrivateStorage } from "../storage/private-storage.ts";
+import {
+  isPrivateStorageFailure,
+  LocalPrivateStorage,
+  type PrivateStorage,
+} from "../storage/private-storage.ts";
 import {
   GuidePrivateMediaError,
   isPrivateMediaValidationError,
@@ -64,6 +68,15 @@ function errorResponse(response: Response, status: number, code: string, message
 function handleGuideMediaError(response: Response, error: unknown): boolean {
   if (error instanceof GuidePrivateMediaError || isPrivateMediaValidationError(error)) {
     errorResponse(response, error.status, error.code, error.message);
+    return true;
+  }
+  if (isPrivateStorageFailure(error)) {
+    errorResponse(
+      response,
+      503,
+      "PRIVATE_STORAGE_UNAVAILABLE",
+      "Private media storage is unavailable. Check the local storage configuration and permissions, then retry.",
+    );
     return true;
   }
   return false;

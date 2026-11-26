@@ -41,6 +41,12 @@ describe("guide administrator review schemas", () => {
       guideApplicationApproveSchema.safeParse({ privateNote: "ok", actorUserId: "forged" }).success,
     ).toBe(false);
     expect(
+      guideApplicationApproveSchema.safeParse({
+        privateNote: "Application reviewed.",
+        applicantFeedback: "Approval does not accept applicant feedback.",
+      }).success,
+    ).toBe(false);
+    expect(
       guideApplicationRejectSchema.safeParse({ privateNote: "Internal review note." }).success,
     ).toBe(false);
     expect(

@@ -471,3 +471,31 @@ category context to the existing full-list pages. A selected category filters at
 activities, and linked services; guide profiles continue to match the text query because categories
 do not apply to profiles. Browser navigation continues through the app's existing URL/history
 router, and public discovery remains available without signing in.
+
+## Phase 9.4 administrator operations and audit trail
+
+The administrator workspace now includes user management at `/admin/users` and read-only booking
+and payment oversight at `/admin/oversight`. User administration only changes account activation;
+it cannot edit roles or create administrators. Deactivation revokes every active session and stores
+its rationale and actor in the same serializable transaction. Active administrator rows are locked
+before deactivation to serialize competing decisions. Reactivation changes only `isActive` and does
+not restore any previously revoked session. Account lists return a masked email hint, not the full
+address, and omit authentication, contact and private media fields.
+
+Bookings and payments are read-only for administrators. Views include bounded event histories,
+service references and KES amounts when relevant, but omit contact information, provider payloads,
+provider credentials and transaction references. No administrative route can initiate, refund,
+reconcile, or mark a payment successful.
+
+`AdminAuditEvent` is an additive append-only-by-API table recording actor, action, target, timestamp,
+and a rationale only for account status decisions. Private evidence access and evidence decisions
+are also recorded. Evidence content is returned only after the access audit insert succeeds; failure
+is closed. The browser previews supported normalized raster images using no-store requests and
+short-lived object URLs that are revoked on replacement/unmount. PDFs remain unavailable in the
+admin UI until a sandboxed renderer is added. Audit events have no public update/delete endpoint.
+
+Migration `20261125130000_admin_audit_events` adds the audit table, actor foreign key, and indexes;
+it does not modify existing users, sessions, guide applications, tourism, booking, or payment rows.
+It is prepared locally but has not been applied to `naitour_dev` or `naitour_test`. Database-backed
+Phase 9.4 integration tests require a separate approved application to the guarded `naitour_test`
+database before they can run.

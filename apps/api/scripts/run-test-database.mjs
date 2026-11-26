@@ -107,6 +107,17 @@ if (mode === "migrate") {
     "tests/integration/tourism-location.integration.test.ts",
     "tests/integration/tourism-entrances.integration.test.ts",
     "tests/integration/tourism-general-locations.integration.test.ts",
+    "tests/integration/admin-operations.integration.test.ts",
+  ];
+} else if (mode === "integration-admin-audit") {
+  executable = resolve(apiDirectory, "../../node_modules/vitest/vitest.mjs");
+  argumentsForCommand = [
+    executable,
+    "run",
+    "--no-file-parallelism",
+    "tests/integration/guide-media-upload.integration.test.ts",
+    "tests/integration/guide-admin-review.integration.test.ts",
+    "tests/integration/admin-operations.integration.test.ts",
   ];
 } else if (mode === "integration-bookings") {
   executable = resolve(apiDirectory, "../../node_modules/vitest/vitest.mjs");
@@ -132,7 +143,7 @@ if (mode === "migrate") {
   ];
 } else {
   safeFailure(
-    "Use mode create, migrate, status, integration, integration-bookings, integration-payments, or locations.",
+    "Use mode create, migrate, status, integration, integration-admin-audit, integration-bookings, integration-payments, or locations.",
   );
   process.exit(1);
 }

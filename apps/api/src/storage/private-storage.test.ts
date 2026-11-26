@@ -9,6 +9,7 @@ import {
   assertPrivateStorageRoot,
   createPrivateStorageKey,
   defaultPrivateStorageRoot,
+  isPrivateStorageFailure,
   resolvePrivateStorageRoot,
   resolvePrivateStoragePath,
 } from "./private-storage.ts";
@@ -44,6 +45,22 @@ describe("local private storage foundation", () => {
       }),
     ).toBe("/home/guide/.local/share/naitour/private-media");
     expect(() => resolvePrivateStorageRoot("relative/private-media")).toThrow(PrivateStorageError);
+  });
+
+  it("recognizes storage failures without requiring sensitive OS error messages", () => {
+    expect(isPrivateStorageFailure(new PrivateStorageError("synthetic storage failure"))).toBe(
+      true,
+    );
+    expect(
+      isPrivateStorageFailure(
+        Object.assign(new Error("synthetic permission error"), {
+          code: "EACCES",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isPrivateStorageFailure(Object.assign(new Error("unrelated error"), { code: "EINVAL" })),
+    ).toBe(false);
   });
 
   it("rejects storage roots in or overlapping the repository and public directories", async () => {

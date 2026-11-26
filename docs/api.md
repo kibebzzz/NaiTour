@@ -514,3 +514,38 @@ For an academic demo, run `npm run dev:api:mock-demo` in a local PowerShell term
 Run `node --experimental-strip-types tools/local/mock-payment-demo.ts --self-test` to verify the command parser and environment guards without opening a socket or connecting to a database.
 
 The free-booking overlap check serializes confirmations per guide with a transaction-scoped PostgreSQL advisory lock and then queries stored confirmed intervals. Future payment processing must acquire the same guide lock and recheck/reserve the interval before treating any paid booking as confirmed. `AWAITING_PAYMENT` does not hold a schedule in this release.
+
+## Phase 9.4 administrator operations and auditing
+
+All routes below require an authenticated, currently active `ADMIN` session and return private
+`no-store` responses. Pagination is bounded to 50 records per page.
+
+| Method | Path                                                             | Purpose                                                                                                                                       |
+| ------ | ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/v1/admin/users?page=&pageSize=&q=&role=&active=`           | Search/filter accounts; response uses display name, masked email hint, role, activation state, guide verification status and timestamps only. |
+| POST   | `/api/v1/admin/users/:userId/deactivate`                         | Deactivate an account, revoke all current sessions, and record the required rationale atomically.                                             |
+| POST   | `/api/v1/admin/users/:userId/activate`                           | Reactivate an account and record rationale; previously revoked sessions stay revoked.                                                         |
+| GET    | `/api/v1/admin/bookings?page=&pageSize=&q=&status=`              | Read-only booking list with service and agreed amount snapshots.                                                                              |
+| GET    | `/api/v1/admin/bookings/:bookingId`                              | Read-only booking detail and bounded booking/payment event history.                                                                           |
+| GET    | `/api/v1/admin/payments?page=&pageSize=&q=&status=`              | Read-only payment list with provider/status/amount and booking reference.                                                                     |
+| GET    | `/api/v1/admin/payments/:paymentId`                              | Read-only payment detail, bounded attempts and status events; provider payloads and transaction references are excluded.                      |
+| GET    | `/api/v1/admin/audit-events?page=&pageSize=&action=&targetType=` | Read-only, paginated administrator audit history.                                                                                             |
+
+Account status request bodies are `{ "reason": "..." }` with a 10–500 character rationale. Role
+changes and public administrator creation are not supported. Self-deactivation is rejected; active
+administrator rows are locked and account/session/audit changes run in one serializable transaction
+to prevent concurrent removal of the last active administrator. Account reactivation does not
+restore sessions revoked during deactivation.
+
+Existing protected guide evidence content routes are `/api/v1/admin/guide-verification-documents/:documentId/content`
+and `/api/v1/admin/guide-profile-photos/:photoId/content`. Each successful access first writes a
+`AdminAuditEvent`; if that insert fails, content is not sent. Evidence decisions require a recent
+access event from the same administrator and record the decision in the same transaction as the
+existing guide review state change. Raster previews use authenticated, no-store fetches and short-
+lived in-memory object URLs. The web UI intentionally does not render PDFs because no sandboxed PDF
+renderer is installed; PDF evidence decisions remain unavailable through that UI.
+
+The additive migration `20261125130000_admin_audit_events` creates only the audit table and its
+indexes/actor foreign key. It has not been applied to either development or test databases. The
+guarded integration tests that require this schema must wait for separately approved migration
+deployment to `naitour_test`.

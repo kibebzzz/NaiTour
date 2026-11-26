@@ -13,7 +13,7 @@ import { env } from "../../src/config/env.ts";
 import { createAdminGuideMediaRouter } from "../../src/routes/admin-guide-media.ts";
 import { adminGuideReviewRouter } from "../../src/routes/admin-guide-review.ts";
 import { guideRouter } from "../../src/routes/guide.ts";
-import type { PrivateStorage } from "../../src/storage/private-storage.ts";
+import { PrivateStorageError, type PrivateStorage } from "../../src/storage/private-storage.ts";
 import {
   createGuidePrivateMediaRouter,
   createPublicGuidePhotoRouter,
@@ -43,8 +43,12 @@ if (
 
 let storageRoot = "";
 let storage!: LocalPrivateStorage;
+let writeFailure: unknown = null;
 const storageProxy: PrivateStorage = {
-  writeObject: (...args) => storage.writeObject(...args),
+  writeObject: (...args) => {
+    if (writeFailure) return Promise.reject(writeFailure);
+    return storage.writeObject(...args);
+  },
   openReadStream: (...args) => storage.openReadStream(...args),
   deleteObject: (...args) => storage.deleteObject(...args),
 };
@@ -91,6 +95,49 @@ function parseBuffer(
   response.on("error", (error) => callback(error as Error));
 }
 
+async function cleanupSyntheticUsers(ids: string[], deleteStoredFiles: boolean) {
+  if (ids.length === 0) return;
+  const documentRows = await prisma.guideVerificationDocument.findMany({
+    where: { guideUserId: { in: ids } },
+    select: { storageKey: true },
+  });
+  const photoRows = await prisma.guideProfilePhotoAsset.findMany({
+    where: { guideUserId: { in: ids } },
+    select: { storageKey: true },
+  });
+  if (deleteStoredFiles) {
+    for (const key of [...documentRows, ...photoRows].flatMap((row) => row.storageKey ?? [])) {
+      await storage.deleteObject(key).catch(() => undefined);
+    }
+  }
+  await prisma.guideProfile.updateMany({
+    where: { userId: { in: ids } },
+    data: { publicPhotoAssetId: null },
+  });
+  await prisma.adminAuditEvent.deleteMany({ where: { actorUserId: { in: ids } } });
+  await prisma.authSession.deleteMany({ where: { userId: { in: ids } } });
+  await prisma.guideVerificationHistory.deleteMany({
+    where: { OR: [{ guideUserId: { in: ids } }, { actorUserId: { in: ids } }] },
+  });
+  await prisma.guideVerificationDocument.deleteMany({ where: { guideUserId: { in: ids } } });
+  await prisma.guideProfilePhotoAsset.deleteMany({ where: { guideUserId: { in: ids } } });
+  await prisma.user.deleteMany({ where: { id: { in: ids } } });
+}
+
+async function cleanPreviousSyntheticFixtures() {
+  const previousUsers = await prisma.user.findMany({
+    where: {
+      email: { startsWith: "guide-media-" },
+      passwordHash: "synthetic-integration-test-hash",
+    },
+    select: { id: true },
+  });
+  await cleanupSyntheticUsers(
+    previousUsers.map((user) => user.id),
+    false,
+  );
+}
+
 beforeAll(async () => {
   await prisma.$connect();
   const rows = await prisma.$queryRaw<Array<{ database_name: string }>>`
@@ -99,34 +146,16 @@ beforeAll(async () => {
   if (rows[0]?.database_name !== "naitour_test") {
     throw new Error("Guide upload integration tests stopped outside naitour_test.");
   }
+  await cleanPreviousSyntheticFixtures();
   storageRoot = await mkdtemp(join(tmpdir(), "naitour-guide-upload-test-"));
   storage = new LocalPrivateStorage({ root: join(storageRoot, "private-media") });
 });
 
 afterEach(async () => {
+  writeFailure = null;
   if (generatedUserIds.length > 0) {
     const ids = [...generatedUserIds];
-    const documentRows = await prisma.guideVerificationDocument.findMany({
-      where: { guideUserId: { in: ids } },
-      select: { storageKey: true },
-    });
-    const photoRows = await prisma.guideProfilePhotoAsset.findMany({
-      where: { guideUserId: { in: ids } },
-      select: { storageKey: true },
-    });
-    for (const key of [...documentRows, ...photoRows].flatMap((row) => row.storageKey ?? [])) {
-      await storage.deleteObject(key).catch(() => undefined);
-    }
-    await prisma.guideProfile.updateMany({
-      where: { userId: { in: ids } },
-      data: { publicPhotoAssetId: null },
-    });
-    await prisma.guideVerificationHistory.deleteMany({
-      where: { OR: [{ guideUserId: { in: ids } }, { actorUserId: { in: ids } }] },
-    });
-    await prisma.guideVerificationDocument.deleteMany({ where: { guideUserId: { in: ids } } });
-    await prisma.guideProfilePhotoAsset.deleteMany({ where: { guideUserId: { in: ids } } });
-    await prisma.user.deleteMany({ where: { id: { in: ids } } });
+    await cleanupSyntheticUsers(ids, true);
     generatedUserIds.length = 0;
     generatedEmails.length = 0;
   }
@@ -138,6 +167,35 @@ afterAll(async () => {
 });
 
 describe("guide upload and private access routes on naitour_test", () => {
+  it("returns safe storage-unavailable responses for local storage failures", async () => {
+    const { user: guide, token } = await createUser("GUIDE");
+    const permissionFailure = Object.assign(new Error("EACCES C:\\private\\synthetic-path"), {
+      code: "EACCES",
+    });
+    writeFailure = permissionFailure;
+    const photo = await request(app)
+      .post("/api/v1/guide/profile-photo")
+      .set(withAuth(token))
+      .attach("file", syntheticPng, { filename: "synthetic.png", contentType: "image/png" })
+      .expect(503);
+    expect(photo.body.error).toMatchObject({ code: "PRIVATE_STORAGE_UNAVAILABLE" });
+    expect(JSON.stringify(photo.body)).not.toContain("synthetic-path");
+
+    writeFailure = new PrivateStorageError("C:\\private\\synthetic-config-path");
+    const document = await request(app)
+      .post("/api/v1/guide/verification-documents")
+      .set(withAuth(token))
+      .field("documentType", "IDENTITY")
+      .attach("file", syntheticPdf, { filename: "synthetic.pdf", contentType: "application/pdf" })
+      .expect(503);
+    expect(document.body.error).toMatchObject({ code: "PRIVATE_STORAGE_UNAVAILABLE" });
+    expect(JSON.stringify(document.body)).not.toContain("synthetic-config-path");
+    expect(await prisma.guideProfilePhotoAsset.count({ where: { guideUserId: guide.id } })).toBe(0);
+    expect(await prisma.guideVerificationDocument.count({ where: { guideUserId: guide.id } })).toBe(
+      0,
+    );
+  });
+
   it("returns 404 for an approved public photo immediately after guide suspension", async () => {
     const { user: guide } = await createUser("GUIDE", "Synthetic Suspension Guide");
     const { token: adminToken } = await createUser("ADMIN");

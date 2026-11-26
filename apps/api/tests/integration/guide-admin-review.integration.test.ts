@@ -91,6 +91,7 @@ async function cleanStaleSyntheticFixtures() {
   });
   const ids = fixtures.map((fixture) => fixture.id);
   if (ids.length === 0) return;
+  await prisma.adminAuditEvent.deleteMany({ where: { actorUserId: { in: ids } } });
   await prisma.guideVerificationHistory.deleteMany({
     where: { OR: [{ guideUserId: { in: ids } }, { actorUserId: { in: ids } }] },
   });
@@ -107,6 +108,18 @@ async function adminRequest(adminId: string) {
   return { ...authRequestHeaders, Authorization: `Bearer ${await token(adminId, "ADMIN")}` };
 }
 
+async function logEvidenceAccess(adminId: string, evidenceId: string, type: "DOCUMENT" | "PHOTO") {
+  await prisma.adminAuditEvent.create({
+    data: {
+      actorUserId: adminId,
+      action:
+        type === "DOCUMENT" ? "PRIVATE_GUIDE_DOCUMENT_ACCESSED" : "PRIVATE_GUIDE_PHOTO_ACCESSED",
+      targetType: type === "DOCUMENT" ? "GUIDE_VERIFICATION_DOCUMENT" : "GUIDE_PROFILE_PHOTO",
+      targetId: evidenceId,
+    },
+  });
+}
+
 beforeAll(async () => {
   await prisma.$connect();
   const [row] = await prisma.$queryRaw<Array<{ database_name: string }>>`
@@ -119,6 +132,9 @@ beforeAll(async () => {
 });
 
 afterEach(async () => {
+  if (userIds.length) {
+    await prisma.adminAuditEvent.deleteMany({ where: { actorUserId: { in: userIds } } });
+  }
   if (guideIds.length) {
     await prisma.guideVerificationHistory.deleteMany({
       where: { OR: [{ guideUserId: { in: guideIds } }, { actorUserId: { in: userIds } }] },
@@ -282,10 +298,53 @@ describe("ADMIN guide verification review API (naitour_test only)", () => {
     });
   });
 
+  it("keeps approval blocked until an identity document is approved and the application is still pending", async () => {
+    const admin = await user("ADMIN");
+    const guide = await user("GUIDE");
+    await setPending(guide.id);
+    const route = `/api/v1/admin/guide-applications/${guide.id}/approve`;
+    const headers = await adminRequest(admin.id);
+    const noIdentity = await request(app)
+      .post(route)
+      .set(headers)
+      .send({ privateNote: "Synthetic application reviewed." });
+    expect(noIdentity.status).toBe(409);
+    expect(noIdentity.body.error.code).toBe("APPROVED_IDENTITY_REQUIRED");
+
+    const identity = await identityDocument(guide.id, admin.id);
+    const pendingIdentity = await request(app)
+      .post(route)
+      .set(headers)
+      .send({ privateNote: "Synthetic application reviewed." });
+    expect(pendingIdentity.status).toBe(409);
+    expect(pendingIdentity.body.error.code).toBe("APPROVED_IDENTITY_REQUIRED");
+
+    await prisma.guideVerificationDocument.update({
+      where: { id: identity.id },
+      data: { reviewStatus: "APPROVED", reviewedAt: new Date(), reviewedByUserId: admin.id },
+    });
+    await prisma.guideProfile.update({
+      where: { userId: guide.id },
+      data: { verificationStatus: "DRAFT", verificationSubmittedAt: null },
+    });
+    const staleApplication = await request(app)
+      .post(route)
+      .set(headers)
+      .send({ privateNote: "Synthetic application reviewed." });
+    expect(staleApplication.status).toBe(409);
+    expect(staleApplication.body.error.code).toBe("APPLICATION_NOT_PENDING");
+    expect(
+      await prisma.guideVerificationHistory.count({
+        where: { guideUserId: guide.id, eventType: "APPLICATION_APPROVED" },
+      }),
+    ).toBe(0);
+  });
+
   it("records document reviewer decisions and refuses administrator self-review", async () => {
     const admin = await user("ADMIN");
     const guide = await user("GUIDE");
     const document = await identityDocument(guide.id, admin.id);
+    await logEvidenceAccess(admin.id, document.id, "DOCUMENT");
     const approved = await request(app)
       .post(`/api/v1/admin/guide-applications/${guide.id}/documents/${document.id}/approve`)
       .set(await adminRequest(admin.id))
@@ -319,6 +378,34 @@ describe("ADMIN guide verification review API (naitour_test only)", () => {
         .verificationStatus,
     ).toBe("PENDING");
     expect(selfIdentity.reviewStatus).toBe("APPROVED");
+  });
+
+  it("requires a recent same-ADMIN access audit before deciding private evidence", async () => {
+    const admin = await user("ADMIN");
+    const guide = await user("GUIDE");
+    const document = await identityDocument(guide.id, admin.id);
+    const url = `/api/v1/admin/guide-applications/${guide.id}/documents/${document.id}/approve`;
+    const firstAttempt = await request(app)
+      .post(url)
+      .set(await adminRequest(admin.id))
+      .send({ privateNote: "Synthetic identity reviewed after preview." });
+    expect(firstAttempt.status).toBe(409);
+    expect(firstAttempt.body.error.code).toBe("EVIDENCE_ACCESS_REQUIRED");
+    expect(
+      (await prisma.guideVerificationDocument.findUniqueOrThrow({ where: { id: document.id } }))
+        .reviewStatus,
+    ).toBe("PENDING");
+
+    await logEvidenceAccess(admin.id, document.id, "DOCUMENT");
+    const approved = await request(app)
+      .post(url)
+      .set(await adminRequest(admin.id))
+      .send({ privateNote: "Synthetic identity reviewed after preview." });
+    expect(approved.status).toBe(200);
+    const auditCount = await prisma.adminAuditEvent.count({
+      where: { actorUserId: admin.id, targetId: document.id },
+    });
+    expect(auditCount).toBe(2);
   });
 
   it("returns applicant-safe rejection feedback and permits a reviewed guide to resubmit", async () => {
@@ -376,6 +463,7 @@ describe("ADMIN guide verification review API (naitour_test only)", () => {
     const guide = await user("GUIDE");
     await setPending(guide.id);
     const document = await identityDocument(guide.id, admin.id);
+    await logEvidenceAccess(admin.id, document.id, "DOCUMENT");
     const response = await request(app)
       .post(`/api/v1/admin/guide-applications/${guide.id}/documents/${document.id}/reject`)
       .set(await adminRequest(admin.id))
@@ -437,6 +525,7 @@ describe("ADMIN guide verification review API (naitour_test only)", () => {
     const pendingDetail = await request(app)
       .get(`/api/v1/admin/guide-applications/${guide.id}`)
       .set(await adminRequest(admin.id));
+    await logEvidenceAccess(admin.id, newPhoto.id, "PHOTO");
     const approved = await request(app)
       .post(`/api/v1/admin/guide-applications/${guide.id}/photos/${newPhoto.id}/approve`)
       .set(await adminRequest(admin.id))
@@ -466,6 +555,7 @@ describe("ADMIN guide verification review API (naitour_test only)", () => {
       },
     });
     photoIds.push(rejectedReplacement.id);
+    await logEvidenceAccess(admin.id, rejectedReplacement.id, "PHOTO");
     const rejected = await request(app)
       .post(`/api/v1/admin/guide-applications/${guide.id}/photos/${rejectedReplacement.id}/reject`)
       .set(await adminRequest(admin.id))

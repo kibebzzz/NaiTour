@@ -25,6 +25,26 @@ export class PrivateStorageError extends Error {
   }
 }
 
+const privateStorageIoErrorCodes = new Set([
+  "EACCES",
+  "EEXIST",
+  "EIO",
+  "EMFILE",
+  "ENFILE",
+  "ENOENT",
+  "ENOSPC",
+  "ENOTDIR",
+  "EPERM",
+  "EROFS",
+]);
+
+/** Recognizes storage failures without exposing filesystem paths or OS error details to callers. */
+export function isPrivateStorageFailure(error: unknown): boolean {
+  if (error instanceof PrivateStorageError) return true;
+  if (typeof error !== "object" || error === null || !("code" in error)) return false;
+  return typeof error.code === "string" && privateStorageIoErrorCodes.has(error.code);
+}
+
 function isWithinDirectory(directory: string, candidate: string): boolean {
   const pathFromDirectory = relative(resolve(directory), resolve(candidate));
   return (

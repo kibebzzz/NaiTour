@@ -7,7 +7,13 @@ import {
   openAdminGuideProfilePhoto,
   openAdminVerificationDocument,
 } from "../guide/private-media-service.ts";
-import { LocalPrivateStorage, type PrivateStorage } from "../storage/private-storage.ts";
+import {
+  isPrivateStorageFailure,
+  LocalPrivateStorage,
+  type PrivateStorage,
+} from "../storage/private-storage.ts";
+import { writeAdminAuditEvent } from "../admin/audit.ts";
+import { prisma } from "../db/prisma.ts";
 
 const uuidSchema = z.uuid();
 
@@ -27,6 +33,18 @@ export function createAdminGuideMediaRouter(storage: PrivateStorage = new LocalP
       }
       try {
         const { document, stream } = await openAdminVerificationDocument(parsedId.data, storage);
+        try {
+          await writeAdminAuditEvent(prisma, {
+            actorUserId: request.auth!.id,
+            action: "PRIVATE_GUIDE_DOCUMENT_ACCESSED",
+            targetType: "GUIDE_VERIFICATION_DOCUMENT",
+            targetId: document.id,
+          });
+        } catch (error) {
+          stream.destroy();
+          next(error);
+          return;
+        }
         const extension = document.mimeType === "application/pdf" ? "pdf" : "png";
         response.set({
           "Cache-Control": "private, no-store, max-age=0",
@@ -54,6 +72,16 @@ export function createAdminGuideMediaRouter(storage: PrivateStorage = new LocalP
           });
           return;
         }
+        if (isPrivateStorageFailure(error)) {
+          response.status(503).json({
+            error: {
+              code: "PRIVATE_STORAGE_UNAVAILABLE",
+              message:
+                "Private media storage is unavailable. Check the local storage configuration and permissions, then retry.",
+            },
+          });
+          return;
+        }
         next(error);
       }
     },
@@ -69,6 +97,18 @@ export function createAdminGuideMediaRouter(storage: PrivateStorage = new LocalP
     }
     try {
       const { photo, stream } = await openAdminGuideProfilePhoto(parsedId.data, storage);
+      try {
+        await writeAdminAuditEvent(prisma, {
+          actorUserId: request.auth!.id,
+          action: "PRIVATE_GUIDE_PHOTO_ACCESSED",
+          targetType: "GUIDE_PROFILE_PHOTO",
+          targetId: photo.id,
+        });
+      } catch (error) {
+        stream.destroy();
+        next(error);
+        return;
+      }
       response.set({
         "Cache-Control": "private, no-store, max-age=0",
         Pragma: "no-cache",
@@ -92,6 +132,16 @@ export function createAdminGuideMediaRouter(storage: PrivateStorage = new LocalP
       if (error instanceof GuidePrivateMediaError) {
         response.status(error.status).json({
           error: { code: error.code, message: error.message },
+        });
+        return;
+      }
+      if (isPrivateStorageFailure(error)) {
+        response.status(503).json({
+          error: {
+            code: "PRIVATE_STORAGE_UNAVAILABLE",
+            message:
+              "Private media storage is unavailable. Check the local storage configuration and permissions, then retry.",
+          },
         });
         return;
       }
